@@ -1030,8 +1030,18 @@ export default function DeliveryManagement() {
                                     const updates:any = { estado: stage, progress, updatedAt: new Date().toISOString() };
                                     if(stage === "En preparación" && !delivery.fechaInicioPreparacion) updates.fechaInicioPreparacion = new Date().toISOString().slice(0,10);
                                     if(stage === "Preparado" && !delivery.fechaPreparado) updates.fechaPreparado = new Date().toISOString().slice(0,10);
-                                    await updateDoc(doc(db, "entregas", delivery.id), updates);
-                                    toast({ title: "Fase actualizada", description: stage });
+                                    const batch = writeBatch(db);
+                                    batch.update(doc(db, "entregas", delivery.id), updates);
+                                    // Al entrar en preparación, asegurar también la ubicación física.
+                                    if (stage === "En preparación" && delivery.vehiculoId) {
+                                      batch.update(doc(db, "vehiculos", delivery.vehiculoId), {
+                                        estado: "Preparacion Entrega",
+                                        ubicacion: "Zona de entrega",
+                                        updatedAt: new Date().toISOString()
+                                      });
+                                    }
+                                    await batch.commit();
+                                    toast({ title: "Fase actualizada", description: stage === "En preparación" ? "Vehículo ubicado automáticamente en Zona de entrega." : stage });
                                   }}>
                                     <RefreshCw className="w-4 h-4 text-primary" /> Marcar: {stage}
                                   </DropdownMenuItem>
