@@ -28,14 +28,10 @@ export default function StockManagement() {
   useEffect(() => {
     if (!rawVehicles || deliveryReconciliationStarted.current) return;
     deliveryReconciliationStarted.current = true;
-    let cancelled = false;
-
     const normalizeDeliveryKey = (value: unknown) => String(value || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
     const reconcileDeliveredVehicles = async () => {
       try {
         const deliverySnapshot = await getDocs(collection(db, "entregas"));
-        if (cancelled) return;
-
         const vehicles = (rawVehicles || []) as any[];
         const deliveries = deliverySnapshot.docs.map(item => ({ id: item.id, ...item.data() } as any))
           .filter(item => String(item.estado || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim() === "entregado");
@@ -66,7 +62,8 @@ export default function StockManagement() {
           }
           if (!linkedDelivery && vin7) {
             const shortMatches = byVin7.get(vin7) || [];
-            if (shortMatches.length === 1) linkedDelivery = shortMatches[0];
+            const distinctFullVins = new Set(shortMatches.map(item => normalizeDeliveryKey(item.vin)).filter(Boolean));
+            if (distinctFullVins.size === 1 && shortMatches.length) linkedDelivery = shortMatches[0];
           }
 
           if (!alreadyDelivered && !linkedDelivery) return;
@@ -84,7 +81,6 @@ export default function StockManagement() {
 
         // Firestore limita cada batch a 500 escrituras; se procesan en bloques seguros.
         for (let index = 0; index < updates.length; index += 450) {
-          if (cancelled) return;
           const batch = writeBatch(db);
           updates.slice(index, index + 450).forEach(item => batch.update(doc(db, "vehiculos", item.id), item.patch));
           await batch.commit();
@@ -98,7 +94,6 @@ export default function StockManagement() {
     };
 
     void reconcileDeliveredVehicles();
-    return () => { cancelled = true; };
   }, [db, rawVehicles]);
 
   const [searchTerm, setSearchTerm] = useState("");
