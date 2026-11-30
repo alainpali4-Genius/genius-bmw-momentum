@@ -499,9 +499,19 @@ export default function DeliveryManagement() {
 
     setSavingNewDelivery(true);
     try {
-      // Guardar primero el registro principal. Una sincronización secundaria
-      // con stock no debe dejar el diálogo bloqueado ni aparentar que falló.
-      await addDoc(collection(db, "entregas"), payload);
+      // Crear la entrega y mover el vehículo a Zona de entrega en una sola
+      // escritura atómica: nunca queda una entrega registrada con el stock desactualizado.
+      const batch = writeBatch(db);
+      const deliveryRef = doc(collection(db, "entregas"));
+      batch.set(deliveryRef, payload);
+      if (vehicle) {
+        batch.update(doc(db, "vehiculos", vehicle.id), {
+          estado: "Preparacion Entrega",
+          ubicacion: "Zona de entrega",
+          updatedAt: new Date().toISOString()
+        });
+      }
+      await batch.commit();
 
       setIsAdding(false);
       setVehicleSearch("");
@@ -510,16 +520,7 @@ export default function DeliveryManagement() {
         vehiculoId: "", cliente: "", fecha: "", hora: "10:00", matricula: "", fechaPreentrega: "", fechaMatriculacion: "", zonaEntrega: "",
         asesor: "", actaEnviada: false, recogidaRenting: false, recogidaRentingInfo: ""
       });
-      toast({ title: "Entrega programada", description: "Se ha registrado correctamente." });
-
-      if (vehicle) {
-        try {
-          await updateDoc(doc(db, "vehiculos", vehicle.id), { estado: "Preparacion Entrega" });
-        } catch (vehicleError) {
-          console.warn("Entrega guardada, pero no se pudo actualizar el estado del vehículo:", vehicleError);
-          toast({ title: "Entrega guardada", description: "El registro está creado, pero no se pudo actualizar el estado del vehículo en stock." });
-        }
-      }
+      toast({ title: "Entrega programada", description: vehicle ? "Vehículo trasladado automáticamente a Zona de entrega." : "Se ha registrado correctamente." });
     } catch (e: any) {
       console.error("Error registrando entrega:", e);
       toast({ variant: "destructive", title: "Error", description: e?.message || "No se pudo guardar la entrega." });
@@ -530,23 +531,32 @@ export default function DeliveryManagement() {
 
   const handleCompleteDelivery = async (deliveryId: string, vehiculoId: string, info: string) => {
     try {
-      await updateDoc(doc(db, "entregas", deliveryId), { estado: "Entregado", progress: 100 });
+      // La entrega, la salida del inventario activo y el movimiento histórico
+      // se confirman juntos para evitar estados parciales.
+      const batch = writeBatch(db);
+      const completedAt = new Date().toISOString();
+      batch.update(doc(db, "entregas", deliveryId), {
+        estado: "Entregado", progress: 100, fechaEntrega: completedAt, updatedAt: completedAt
+      });
       if (vehiculoId) {
-        await updateDoc(doc(db, "vehiculos", vehiculoId), { estado: "Entregado", ubicacion: "Entregado" });
+        batch.update(doc(db, "vehiculos", vehiculoId), {
+          estado: "Entregado", ubicacion: "Entregado", fechaEntrega: completedAt, updatedAt: completedAt
+        });
       }
-      
-      await addDoc(collection(db, "movimientos"), {
+      batch.set(doc(collection(db, "movimientos")), {
         vehiculoId,
         vehiculoInfo: info,
         tipoAccion: 'Entrega',
-        fecha: new Date().toISOString(),
+        fecha: completedAt,
         usuario: "GENIUS APP",
-        detalles: "Vehículo entregado al cliente final."
+        detalles: "Vehículo entregado al cliente final. Retirado del stock activo."
       });
+      await batch.commit();
 
-      toast({ title: "Entrega Finalizada", description: "El vehículo ha sido marcado como entregado." });
-    } catch (e) {
-      toast({ variant: "destructive", title: "Error", description: "No se pudo completar la entrega." });
+      toast({ title: "Entrega Finalizada", description: "El vehículo se ha retirado del stock activo y figura en Entregados." });
+    } catch (e: any) {
+      console.error("Error completando entrega:", e);
+      toast({ variant: "destructive", title: "Error", description: e?.message || "No se pudo completar la entrega." });
     }
   };
 
