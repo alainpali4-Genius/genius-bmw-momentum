@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Plus, Loader2, Car, MapPin, ArrowUpRight, Building2, User, LayoutGrid, MoreHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFirestore, useCollection } from "@/firebase";
-import { collection, query, orderBy, writeBatch, doc, deleteDoc } from "firebase/firestore";
+import { collection, query, orderBy, writeBatch, doc, deleteDoc, getDocs } from "firebase/firestore";
 import { differenceInDays, parseISO, isValid } from "date-fns";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getVehicleColor } from "../showroom/page";
@@ -21,6 +21,86 @@ export default function StockManagement() {
   const searchParams = useSearchParams();
   const vehiclesQuery = useMemo(() => query(collection(db, "vehiculos"), orderBy("createdAt", "desc")), [db]);
   const { data: rawVehicles, loading } = useCollection(vehiclesQuery);
+  const deliveryReconciliationStarted = useRef(false);
+
+  // Auditoría automática del inventario: normaliza entregas históricas ya existentes
+  // y cualquier entrega confirmada que todavía conserve una ficha en stock.
+  useEffect(() => {
+    if (!rawVehicles || deliveryReconciliationStarted.current) return;
+    deliveryReconciliationStarted.current = true;
+    let cancelled = false;
+
+    const normalizeDeliveryKey = (value: unknown) => String(value || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
+    const reconcileDeliveredVehicles = async () => {
+      try {
+        const deliverySnapshot = await getDocs(collection(db, "entregas"));
+        if (cancelled) return;
+
+        const vehicles = (rawVehicles || []) as any[];
+        const deliveries = deliverySnapshot.docs.map(item => ({ id: item.id, ...item.data() } as any))
+          .filter(item => String(item.estado || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim() === "entregado");
+
+        const byVehicleId = new Map<string, any[]>();
+        const byFullVin = new Map<string, any[]>();
+        const byVin7 = new Map<string, any[]>();
+        deliveries.forEach(delivery => {
+          if (delivery.vehiculoId) byVehicleId.set(String(delivery.vehiculoId), [...(byVehicleId.get(String(delivery.vehiculoId)) || []), delivery]);
+          const fullVin = normalizeDeliveryKey(delivery.vin);
+          const shortVin = fullVin.length >= 7 ? fullVin.slice(-7) : "";
+          if (fullVin.length >= 7) byFullVin.set(fullVin, [...(byFullVin.get(fullVin) || []), delivery]);
+          if (shortVin) byVin7.set(shortVin, [...(byVin7.get(shortVin) || []), delivery]);
+        });
+
+        const now = new Date().toISOString();
+        const updates: Array<{ id: string; patch: Record<string, any> }> = [];
+        vehicles.forEach(vehicle => {
+          const fullVin = normalizeDeliveryKey(vehicle.vin);
+          const vin7 = normalizeDeliveryKey(vehicle.vin7) || (fullVin.length >= 7 ? fullVin.slice(-7) : "");
+          const alreadyDelivered = String(vehicle.estado || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim() === "entregado"
+            || String(vehicle.ubicacion || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim() === "entregado";
+
+          let linkedDelivery = (byVehicleId.get(String(vehicle.id)) || [])[0];
+          if (!linkedDelivery && fullVin.length >= 7) {
+            const exactMatches = byFullVin.get(fullVin) || [];
+            if (exactMatches.length === 1) linkedDelivery = exactMatches[0];
+          }
+          if (!linkedDelivery && vin7) {
+            const shortMatches = byVin7.get(vin7) || [];
+            if (shortMatches.length === 1) linkedDelivery = shortMatches[0];
+          }
+
+          if (!alreadyDelivered && !linkedDelivery) return;
+          const patch: Record<string, any> = {};
+          if (String(vehicle.estado || "").trim() !== "Entregado") patch.estado = "Entregado";
+          if (String(vehicle.ubicacion || "").trim() !== "Entregado") patch.ubicacion = "Entregado";
+          const deliveredAt = linkedDelivery?.fechaEntrega || linkedDelivery?.fecha || vehicle.fechaEntrega || now;
+          if (!vehicle.fechaEntrega) patch.fechaEntrega = deliveredAt;
+          if (linkedDelivery?.cliente && !vehicle.propietario) {
+            patch.propietario = linkedDelivery.cliente;
+            patch.clienteFinal = linkedDelivery.cliente;
+          }
+          if (Object.keys(patch).length) updates.push({ id: vehicle.id, patch: { ...patch, updatedAt: now } });
+        });
+
+        // Firestore limita cada batch a 500 escrituras; se procesan en bloques seguros.
+        for (let index = 0; index < updates.length; index += 450) {
+          if (cancelled) return;
+          const batch = writeBatch(db);
+          updates.slice(index, index + 450).forEach(item => batch.update(doc(db, "vehiculos", item.id), item.patch));
+          await batch.commit();
+        }
+        if (updates.length) console.info(`Auditoría de entregados: ${updates.length} vehículos normalizados y retirados del stock activo.`);
+      } catch (error) {
+        console.error("No se pudo completar la auditoría automática de entregados:", error);
+        // Permite reintentar en el siguiente montaje de la pantalla.
+        deliveryReconciliationStarted.current = false;
+      }
+    };
+
+    void reconcileDeliveredVehicles();
+    return () => { cancelled = true; };
+  }, [db, rawVehicles]);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [sortKey, setSortKey] = useState<'vehicle'|'motor'|'color'|'logistic'|'location'|'client'|'days'>('vehicle');
   const [sortDirection, setSortDirection] = useState<'asc'|'desc'>('asc');
@@ -115,7 +195,8 @@ export default function StockManagement() {
   const isExhibitionVehicle = (vehicle: any) => isStockExhibitionType(vehicle) && /^Exposición P\d+$/i.test(normalizeExhibitionLocation(vehicle?.ubicacion));
   const isLegacyStockExhibition = (vehicle: any) => [vehicle?.clienteLogistica, vehicle?.destinoLogistico, vehicle?.entidadRenting, vehicle?.propietario].some(value => ["stock expo","stock exposicion"].includes(normalizeStatus(value)));
   const getLogisticCategory = (vehicle: any) => isLegacyStockExhibition(vehicle) ? "Stock exposición" : isDemoVehicle(vehicle) ? "Demo" : isCustomerVehicle(vehicle) ? "Cliente" : logisticCategoryLabel(vehicle.tipoLogistico);
-  const isDeliveredVehicle = (vehicle: any) => !isStockLocatorVehicle(vehicle) && (normalizeStatus(vehicle.estado) === "entregado" || normalizeStatus(vehicle.ubicacion) === "entregado");
+  // Entregado prevalece sobre cualquier otra categoría logística, incluido Stock Locator.
+  const isDeliveredVehicle = (vehicle: any) => normalizeStatus(vehicle.estado) === "entregado" || normalizeStatus(vehicle.ubicacion) === "entregado";
   const isCededVehicle = (vehicle: any) => !isStockLocatorVehicle(vehicle) && !isDeliveredVehicle(vehicle) && !isStockExhibitionType(vehicle) && [vehicle.estado, vehicle.ubicacion, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial, vehicle.cedidoTipo, vehicle.tipoLogistico, vehicle.destinoLogistico].some(value => normalizeStatus(value).includes("cedido"));
   const isDemoVehicle = (vehicle: any) => !isStockExhibitionType(vehicle) && !isStockLocatorVehicle(vehicle) && !isCededVehicle(vehicle) && !isDeliveredVehicle(vehicle) && (String(vehicle.tipoLogistico || "").toLowerCase().includes("demo") || String(vehicle.ubicacion || "").toLowerCase() === "demo en uso" || String(vehicle.estado || "").toLowerCase().includes("demo"));
   const rentingKeywords = ["arval","alphabet","ayvens","caixabank","caixa","camp caixa","camp al","bbva","santander","bankinter","leaseplan","ald automotive","bnp paribas","mobility","renting","flotas","fleet"];
