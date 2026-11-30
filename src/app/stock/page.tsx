@@ -23,54 +23,96 @@ export default function StockManagement() {
   const { data: rawVehicles, loading } = useCollection(vehiclesQuery);
   const deliveryReconciliationStarted = useRef(false);
 
-  // Auditoría automática del inventario: normaliza entregas históricas ya existentes
-  // y cualquier entrega confirmada que todavía conserve una ficha en stock.
+  // Reconciliación global: cualquier entrega completada prevalece sobre la ubicación
+  // logística que conserve la ficha, incluso en registros históricos sin vehiculoId.
   useEffect(() => {
     if (loading || !rawVehicles || deliveryReconciliationStarted.current) return;
     deliveryReconciliationStarted.current = true;
-    const normalizeDeliveryKey = (value: unknown) => String(value || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
+
+    const normalizeKey = (value: unknown) => String(value || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
+    const normalizeText = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
     const reconcileDeliveredVehicles = async () => {
       try {
-        const deliverySnapshot = await getDocs(collection(db, "entregas"));
+        const [deliverySnapshot, movementSnapshot] = await Promise.all([
+          getDocs(collection(db, "entregas")),
+          getDocs(collection(db, "movimientos"))
+        ]);
         const vehicles = (rawVehicles || []) as any[];
-        const deliveries = deliverySnapshot.docs.map(item => ({ id: item.id, ...item.data() } as any))
-          .filter(item => String(item.estado || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "entregado");
+        const completedDeliveries = deliverySnapshot.docs
+          .map(item => ({ id: item.id, ...item.data() } as any))
+          .filter(item => normalizeText(item.estado) === "entregado");
+        const deliveryById = new Map<string, any[]>();
+        const deliveryByIdentity = new Map<string, any[]>();
+        const deliveryByPlate = new Map<string, any[]>();
+        const completedVehicleIds = new Set<string>();
 
-        const byVehicleId = new Map<string, any[]>();
-        const byFullVin = new Map<string, any[]>();
-        const byVin7 = new Map<string, any[]>();
-        deliveries.forEach(delivery => {
-          if (delivery.vehiculoId) byVehicleId.set(String(delivery.vehiculoId), [...(byVehicleId.get(String(delivery.vehiculoId)) || []), delivery]);
-          const fullVin = normalizeDeliveryKey(delivery.vin);
-          const shortVin = fullVin.length >= 7 ? fullVin.slice(-7) : "";
-          if (fullVin.length >= 7) byFullVin.set(fullVin, [...(byFullVin.get(fullVin) || []), delivery]);
-          if (shortVin) byVin7.set(shortVin, [...(byVin7.get(shortVin) || []), delivery]);
+        const addIndex = (index: Map<string, any[]>, key: string, item: any) => {
+          if (key) index.set(key, [...(index.get(key) || []), item]);
+        };
+
+        completedDeliveries.forEach(delivery => {
+          if (delivery.vehiculoId) {
+            addIndex(deliveryById, String(delivery.vehiculoId), delivery);
+            completedVehicleIds.add(String(delivery.vehiculoId));
+          }
+          const identityCandidates = [
+            delivery.vin, delivery.vin7, delivery.vinCompleto, delivery.bastidor, delivery.chasis,
+            delivery.vehicleVin, delivery.vehicleVin7
+          ].map(normalizeKey).filter(value => value.length >= 7);
+          // En entregas antiguas el VIN7 puede estar guardado dentro de vehiculoInfo.
+          const info = String(delivery.vehiculoInfo || "");
+          const parenthesized = info.match(/\(([A-Z0-9]{7})\)/i)?.[1];
+          if (parenthesized) identityCandidates.push(normalizeKey(parenthesized));
+          identityCandidates.forEach(key => {
+            addIndex(deliveryByIdentity, key, delivery);
+            if (key.length > 7) addIndex(deliveryByIdentity, key.slice(-7), delivery);
+          });
+          addIndex(deliveryByPlate, normalizeKey(delivery.matricula), delivery);
+        });
+
+        // Los movimientos de entrega son una segunda fuente histórica de confirmación.
+        const completedMovementIds = new Set<string>();
+        movementSnapshot.docs.forEach(item => {
+          const movement = item.data() as any;
+          const action = normalizeText(movement.tipoAccion || movement.tipo);
+          const detail = normalizeText(movement.detalles || movement.detalle);
+          if ((action.includes("entrega") || detail.includes("vehiculo entregado")) && movement.vehiculoId) {
+            completedMovementIds.add(String(movement.vehiculoId));
+          }
         });
 
         const now = new Date().toISOString();
         const updates: Array<{ id: string; patch: Record<string, any> }> = [];
         vehicles.forEach(vehicle => {
-          const fullVin = normalizeDeliveryKey(vehicle.vin);
-          const vin7 = normalizeDeliveryKey(vehicle.vin7) || (fullVin.length >= 7 ? fullVin.slice(-7) : "");
-          const alreadyDelivered = String(vehicle.estado || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "entregado"
-            || String(vehicle.ubicacion || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "entregado";
+          const fullVin = normalizeKey(vehicle.vin || vehicle.bastidor || vehicle.chasis);
+          const vin7 = normalizeKey(vehicle.vin7) || (fullVin.length >= 7 ? fullVin.slice(-7) : "");
+          const plate = normalizeKey(vehicle.matricula);
+          const alreadyDelivered = normalizeText(vehicle.estado) === "entregado"
+            || normalizeText(vehicle.ubicacion) === "entregado";
+          let linkedDelivery = (deliveryById.get(String(vehicle.id)) || [])[0];
 
-          let linkedDelivery = (byVehicleId.get(String(vehicle.id)) || [])[0];
           if (!linkedDelivery && fullVin.length >= 7) {
-            const exactMatches = byFullVin.get(fullVin) || [];
-            const exactVinValues = new Set(exactMatches.map(item => normalizeDeliveryKey(item.vin)).filter(Boolean));
-            if (exactVinValues.size === 1 && exactMatches.length) linkedDelivery = exactMatches[0];
+            const matches = deliveryByIdentity.get(fullVin) || [];
+            if (matches.length) linkedDelivery = matches[0];
           }
           if (!linkedDelivery && vin7) {
-            const shortMatches = byVin7.get(vin7) || [];
-            const distinctFullVins = new Set(shortMatches.map(item => normalizeDeliveryKey(item.vin)).filter(Boolean));
-            if (distinctFullVins.size === 1 && shortMatches.length) linkedDelivery = shortMatches[0];
+            const matches = deliveryByIdentity.get(vin7) || [];
+            // Solo se acepta VIN7 cuando todos los registros apuntan al mismo VIN completo
+            // o cuando el propio registro de entrega solo conserva ese VIN7.
+            const distinctIds = new Set(matches.map(item => item.id));
+            if (distinctIds.size === 1 && matches.length) linkedDelivery = matches[0];
+          }
+          if (!linkedDelivery && plate) {
+            const matches = deliveryByPlate.get(plate) || [];
+            if (matches.length === 1) linkedDelivery = matches[0];
           }
 
-          if (!alreadyDelivered && !linkedDelivery) return;
+          const confirmedByHistory = completedVehicleIds.has(String(vehicle.id)) || completedMovementIds.has(String(vehicle.id));
+          if (!alreadyDelivered && !linkedDelivery && !confirmedByHistory) return;
+
           const patch: Record<string, any> = {};
-          if (String(vehicle.estado || "").trim() !== "Entregado") patch.estado = "Entregado";
-          if (String(vehicle.ubicacion || "").trim() !== "Entregado") patch.ubicacion = "Entregado";
+          if (normalizeText(vehicle.estado) !== "entregado") patch.estado = "Entregado";
+          if (normalizeText(vehicle.ubicacion) !== "entregado") patch.ubicacion = "Entregado";
           const deliveredAt = linkedDelivery?.fechaEntrega || linkedDelivery?.fecha || vehicle.fechaEntrega || now;
           if (!vehicle.fechaEntrega) patch.fechaEntrega = deliveredAt;
           if (linkedDelivery?.cliente && !vehicle.propietario) {
@@ -80,16 +122,15 @@ export default function StockManagement() {
           if (Object.keys(patch).length) updates.push({ id: vehicle.id, patch: { ...patch, updatedAt: now } });
         });
 
-        // Firestore limita cada batch a 500 escrituras; se procesan en bloques seguros.
+        // Firestore permite como máximo 500 escrituras por batch.
         for (let index = 0; index < updates.length; index += 450) {
           const batch = writeBatch(db);
           updates.slice(index, index + 450).forEach(item => batch.update(doc(db, "vehiculos", item.id), item.patch));
           await batch.commit();
         }
-        if (updates.length) console.info(`Auditoría de entregados: ${updates.length} vehículos normalizados y retirados del stock activo.`);
+        if (updates.length) console.info(`Auditoría de entregas: ${updates.length} fichas normalizadas y retiradas de las ubicaciones activas.`);
       } catch (error) {
         console.error("No se pudo completar la auditoría automática de entregados:", error);
-        // Permite reintentar en el siguiente montaje de la pantalla.
         deliveryReconciliationStarted.current = false;
       }
     };
