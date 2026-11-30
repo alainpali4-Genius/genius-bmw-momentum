@@ -58,12 +58,20 @@ export default function StockManagement() {
           }
           const identityCandidates = [
             delivery.vin, delivery.vin7, delivery.vinCompleto, delivery.bastidor, delivery.chasis,
-            delivery.vehicleVin, delivery.vehicleVin7
+            delivery.vehicleVin, delivery.vehicleVin7, delivery.numeroBastidor
           ].map(normalizeKey).filter(value => value.length >= 7);
-          // En entregas antiguas el VIN7 puede estar guardado dentro de vehiculoInfo.
+          // En entregas antiguas el VIN7 puede estar incrustado en vehiculoInfo sin paréntesis
+          // (p. ej. "BMW 520d xDrive Berlina · CX41788").
           const info = String(delivery.vehiculoInfo || "");
+          const infoTokens = info.toUpperCase().match(/[A-HJ-NPR-Z0-9]{7,17}/g) || [];
+          infoTokens.forEach(token => identityCandidates.push(normalizeKey(token)));
           const parenthesized = info.match(/\(([A-Z0-9]{7})\)/i)?.[1];
           if (parenthesized) identityCandidates.push(normalizeKey(parenthesized));
+          // Compatibilidad con registros históricos que guardaron el bastidor bajo otros nombres.
+          [delivery.vehicleInfo, delivery.descripcionVehiculo, delivery.modeloVin].forEach(value => {
+            const tokens = String(value || "").toUpperCase().match(/[A-HJ-NPR-Z0-9]{7,17}/g) || [];
+            tokens.forEach(token => identityCandidates.push(normalizeKey(token)));
+          });
           identityCandidates.forEach(key => {
             addIndex(deliveryByIdentity, key, delivery);
             if (key.length > 7) addIndex(deliveryByIdentity, key.slice(-7), delivery);
@@ -98,14 +106,9 @@ export default function StockManagement() {
           }
           if (!linkedDelivery && vin7) {
             const matches = deliveryByIdentity.get(vin7) || [];
-            // Solo se acepta VIN7 cuando todos los registros apuntan al mismo VIN completo
-            // o cuando el propio registro de entrega solo conserva ese VIN7.
-            const distinctFullVins = new Set(matches.map(item => {
-              const rawVin = normalizeKey(item.vin || item.vinCompleto || item.bastidor || item.chasis || item.vehicleVin);
-              const infoVin7 = String(item.vehiculoInfo || "").match(/\(([A-Z0-9]{7})\)/i)?.[1];
-              return rawVin.length > 7 ? rawVin : normalizeKey(infoVin7 || rawVin);
-            }).filter(Boolean));
-            if (distinctFullVins.size <= 1 && matches.length) linkedDelivery = matches[0];
+            // VIN7 es identificador BMW válido para enlazar entregas; si existen varios
+            // registros históricos del mismo vehículo, basta con uno confirmado.
+            if (matches.length) linkedDelivery = matches[0];
           }
           if (!linkedDelivery && plate) {
             const matches = deliveryByPlate.get(plate) || [];
@@ -133,7 +136,7 @@ export default function StockManagement() {
           updates.slice(index, index + 450).forEach(item => batch.update(doc(db, "vehiculos", item.id), item.patch));
           await batch.commit();
         }
-        if (updates.length) console.info(`Auditoría de entregas: ${updates.length} fichas normalizadas y retiradas de las ubicaciones activas.`);
+        console.info(`Auditoría de entregas finalizada. Vehículos revisados: ${vehicles.length}. Entregas completadas: ${completedDeliveries.length}. Fichas actualizadas: ${updates.length}.`);
       } catch (error) {
         console.error("No se pudo completar la auditoría automática de entregados:", error);
         deliveryReconciliationStarted.current = false;
