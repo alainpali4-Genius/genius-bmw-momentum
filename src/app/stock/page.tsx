@@ -247,8 +247,8 @@ export default function StockManagement() {
     {key:'terraza' as const,label:'Terraza',value:stats.terraza,icon:MapPin},
     {key:'entrega' as const,label:'Zona de entrega',value:stats.entrega,icon:ArrowUpRight},
     {key:'exposicion' as const,label:'Exposición',value:stats.exposicion,icon:Car},
-    {key:'destino-stockexpo-disponibles' as const,label:'Stock exposición disponibles',value:stats.stockexpoDisponibles,icon:Car},
   ];
+  const availableExhibitionFilter = {key:'destino-stockexpo-disponibles' as const,label:'Stock exposición disponibles',value:stats.stockexpoDisponibles,icon:Car};
   const subgroupFilters = [
     { key: 'destino-demo' as const, label: 'Demo', value: stats.demo, icon: Car },
     { key: 'destino-renting' as const, label: 'Renting', value: stats.renting, icon: Building2 },
@@ -270,12 +270,22 @@ export default function StockManagement() {
 
         <section className="space-y-3">
           {duplicateGroups.length > 0 && <Card className="border-amber-200 bg-amber-50/70 shadow-sm"><CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-semibold text-amber-950">Se han detectado {duplicateGroups.length} bastidores repetidos</p><p className="mt-1 text-xs text-amber-800">Se conservará una ficha por VIN7, priorizando la más completa y completando sus campos vacíos antes de eliminar las demás.</p></div><Button onClick={cleanDuplicateVehicles} disabled={cleaningDuplicates} className="shrink-0 bg-amber-700 text-white hover:bg-amber-800">{cleaningDuplicates ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Depurando…</> : `Eliminar ${duplicateGroups.reduce((sum, [, group]) => sum + group.length - 1, 0)} duplicados`}</Button></CardContent></Card>}
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Stock del concesionario</h2>
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Ubicación</h2>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {filters.map(f => <button key={f.key} onClick={() => setActiveFilter(activeFilter === f.key ? 'all' : f.key)} className="rounded-xl border border-slate-200/80 bg-white p-4 text-left shadow-sm hover:border-blue-300">
               <div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">{f.label}</span><f.icon className="h-4 w-4 text-slate-400"/></div>
               <div className="mt-2 text-2xl font-semibold text-slate-900">{f.value}</div>
             </button>)}
+          </div>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Stock exposición disponible</h2>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <button key={availableExhibitionFilter.key} onClick={() => setActiveFilter(activeFilter === availableExhibitionFilter.key ? 'all' : availableExhibitionFilter.key)} className="rounded-xl border border-slate-200/80 bg-white p-4 text-left shadow-sm hover:border-blue-300">
+              <div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">{availableExhibitionFilter.label}</span><availableExhibitionFilter.icon className="h-4 w-4 text-slate-400"/></div>
+              <div className="mt-2 text-2xl font-semibold text-slate-900">{availableExhibitionFilter.value}</div>
+            </button>
           </div>
         </section>
 
