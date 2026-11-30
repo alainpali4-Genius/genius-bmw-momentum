@@ -13,7 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getVehicleColor } from "../showroom/page";
 import { BMW_COLORS, suggestedMotor, findBmwColorByName } from "@/lib/vehicle-constants";
 
-type FilterType = 'all' | 'terraza' | 'entreplanta' | 'entrega' | 'exposicion' | 'demo' | 'destino-stockexpo' | 'destino-demo' | 'destino-renting' | 'destino-clientes' | 'entregados' | 'cedidos' | 'stocklocator' | 'todos';
+type FilterType = 'all' | 'terraza' | 'entreplanta' | 'entrega' | 'exposicion' | 'demo' | 'destino-stockexpo' | 'destino-demo' | 'destino-renting' | 'destino-clientes' | 'entregados' | 'cedidos' | 'stocklocator' | 'todos' | 'destino-stockexpo-expuestos' | 'destino-stockexpo-disponibles';
 
 export default function StockManagement() {
   const db = useFirestore();
@@ -26,7 +26,7 @@ export default function StockManagement() {
   const [sortDirection, setSortDirection] = useState<'asc'|'desc'>('asc');
   const [cleaningDuplicates, setCleaningDuplicates] = useState(false);
   const requestedFilter = searchParams.get('filter') as FilterType | null;
-  const validFilters: FilterType[] = ['all','terraza','entreplanta','entrega','exposicion','demo','destino-stockexpo','destino-demo','destino-renting','destino-clientes','entregados','cedidos','stocklocator','todos'];
+  const validFilters: FilterType[] = ['all','terraza','entreplanta','entrega','exposicion','demo','destino-stockexpo','destino-demo','destino-renting','destino-clientes','entregados','cedidos','stocklocator','todos','destino-stockexpo-expuestos','destino-stockexpo-disponibles'];
   const [activeFilter, setActiveFilter] = useState<FilterType>(requestedFilter && validFilters.includes(requestedFilter) ? requestedFilter : 'all');
   useEffect(() => {
     const next = searchParams.get('filter') as FilterType | null;
@@ -91,6 +91,7 @@ export default function StockManagement() {
   const normalizeStatus = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   const logisticCategoryLabel = (value: unknown) => { const normalized = normalizeStatus(value); if (normalized.includes("stock expo") || normalized.includes("stock exposicion")) return "Stock exposición"; return String(value || "Stock Expo").trim(); };
   const isStockExhibitionType = (vehicle: any) => {
+    if (isStockLocatorVehicle(vehicle)) return false;
     const values = [vehicle?.tipoLogistico, vehicle?.categoria, vehicle?.categoriaStock, vehicle?.categoriaComercial, vehicle?.clienteLogistica, vehicle?.destinoLogistico, vehicle?.entidadRenting, vehicle?.propietario];
     const isPhysicalExhibitionPlaza = /^P(?:[1-9]|1[0-5])$/i.test(String(vehicle?.ubicacion || "").trim());
     return isPhysicalExhibitionPlaza || values.some(value => normalizeStatus(value).includes("stock expo") || normalizeStatus(value).includes("stock exposicion"));
@@ -113,7 +114,7 @@ export default function StockManagement() {
   const isExhibitionVehicle = (vehicle: any) => isStockExhibitionType(vehicle) && /^Exposición P\d+$/i.test(normalizeExhibitionLocation(vehicle?.ubicacion));
   const isLegacyStockExhibition = (vehicle: any) => [vehicle?.clienteLogistica, vehicle?.destinoLogistico, vehicle?.entidadRenting, vehicle?.propietario].some(value => ["stock expo","stock exposicion"].includes(normalizeStatus(value)));
   const getLogisticCategory = (vehicle: any) => isLegacyStockExhibition(vehicle) ? "Stock exposición" : isDemoVehicle(vehicle) ? "Demo" : isCustomerVehicle(vehicle) ? "Cliente" : logisticCategoryLabel(vehicle.tipoLogistico);
-  const isDeliveredVehicle = (vehicle: any) => normalizeStatus(vehicle.estado) === "entregado" || normalizeStatus(vehicle.ubicacion) === "entregado";
+  const isDeliveredVehicle = (vehicle: any) => !isStockLocatorVehicle(vehicle) && (normalizeStatus(vehicle.estado) === "entregado" || normalizeStatus(vehicle.ubicacion) === "entregado");
   const isStockLocatorVehicle = (vehicle: any) => vehicle.stockLocator === true || normalizeStatus(vehicle.cedidoTipo).includes("stock locator") || [vehicle.tipoLogistico, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial].some(value => normalizeStatus(value).includes("stock locator"));
   const isCededVehicle = (vehicle: any) => !isStockLocatorVehicle(vehicle) && !isDeliveredVehicle(vehicle) && !isStockExhibitionType(vehicle) && [vehicle.estado, vehicle.ubicacion, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial, vehicle.cedidoTipo, vehicle.tipoLogistico, vehicle.destinoLogistico].some(value => normalizeStatus(value).includes("cedido"));
   const isDemoVehicle = (vehicle: any) => !isStockExhibitionType(vehicle) && !isStockLocatorVehicle(vehicle) && !isCededVehicle(vehicle) && !isDeliveredVehicle(vehicle) && (String(vehicle.tipoLogistico || "").toLowerCase().includes("demo") || String(vehicle.ubicacion || "").toLowerCase() === "demo en uso" || String(vehicle.estado || "").toLowerCase().includes("demo"));
@@ -136,12 +137,9 @@ export default function StockManagement() {
     };
     return values.some(humanName);
   };
-  const vehicles = allVehicles.filter(vehicle => {
-    const state = String(vehicle.estado || "").toLowerCase();
-    const location = String(vehicle.ubicacion || "").toLowerCase();
-    const explicitLocator = vehicle.stockLocator === true || String(vehicle.tipoLogistico || "").trim().toLowerCase() === "stock locator" || String(vehicle.categoria || "").trim().toLowerCase() === "stock locator" || String(vehicle.categoriaStock || "").trim().toLowerCase() === "stock locator";
-    return state !== "entregado" && location !== "entregado" && !isCededVehicle(vehicle) && !explicitLocator;
-  });
+  // Inventario operativo actual: Stock Locator, entregados y cedidos quedan fuera.
+  // Los registros Stock Locator se conservan para consulta en su filtro histórico exclusivo.
+  const vehicles = allVehicles.filter(vehicle => !isDeliveredVehicle(vehicle) && !isCededVehicle(vehicle) && !isStockLocatorVehicle(vehicle));
 
   // Completa de forma conservadora los datos que faltan en unidades ya importadas.
   // Nunca sobrescribe una motorización ni un código de color existente.
@@ -195,7 +193,7 @@ export default function StockManagement() {
     entreplanta: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta' && !isStockExhibitionType(v)).length,
     demo: allVehicles.filter(isDemoVehicle).length,
     entrega: vehicles.filter(v => normalizeStatus(v.ubicacion).includes('entrega') && !isStockExhibitionType(v)).length,
-    stockexpo: allVehicles.filter(isStockExhibitionType).length,
+    stockexpo: vehicles.filter(isStockExhibitionType).length,
     renting: allVehicles.filter(isRentingVehicle).length,
     clientes: allVehicles.filter(isCustomerVehicle).length,
     entregados: allVehicles.filter(isDeliveredVehicle).length,
@@ -204,7 +202,7 @@ export default function StockManagement() {
   }), [vehicles, allVehicles]);
 
   const filtered = useMemo(() => {
-    let result = activeFilter === 'todos' ? allVehicles
+    let result = activeFilter === 'todos' ? vehicles
       : activeFilter === 'cedidos' ? allVehicles.filter(isCededVehicle)
       : activeFilter === 'entregados' ? allVehicles.filter(isDeliveredVehicle)
       : activeFilter === 'stocklocator' ? allVehicles.filter(isStockLocatorVehicle)
@@ -214,7 +212,7 @@ export default function StockManagement() {
     else if (activeFilter === 'demo' || activeFilter === 'destino-demo') result = allVehicles.filter(isDemoVehicle);
     else if (activeFilter === 'entrega') result = result.filter(v => normalizeStatus(v.ubicacion).includes('entrega') && !isStockExhibitionType(v));
     else if (activeFilter === 'exposicion') result = vehicles.filter(isExhibitionVehicle);
-    else if (activeFilter === 'destino-stockexpo') result = allVehicles.filter(isStockExhibitionType);
+    else if (activeFilter === 'destino-stockexpo') result = vehicles.filter(isStockExhibitionType);\n    else if (activeFilter === 'destino-stockexpo-expuestos') result = vehicles.filter(isExhibitionVehicle);\n    else if (activeFilter === 'destino-stockexpo-disponibles') result = vehicles.filter(v => isStockExhibitionType(v) && !isExhibitionVehicle(v));
     else if (activeFilter === 'destino-renting') result = allVehicles.filter(isRentingVehicle);
     else if (activeFilter === 'destino-clientes') result = allVehicles.filter(isCustomerVehicle);
     const q = searchTerm.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -246,7 +244,7 @@ export default function StockManagement() {
     {key:'entreplanta' as const,label:'Entreplanta',value:stats.entreplanta,icon:LayoutGrid},
     {key:'terraza' as const,label:'Terraza',value:stats.terraza,icon:MapPin},
     {key:'entrega' as const,label:'Zona de entrega',value:stats.entrega,icon:ArrowUpRight},
-    {key:'destino-stockexpo' as const,label:'Stock exposición',value:stats.stockexpo,icon:Car},
+    {key:'destino-stockexpo' as const,label:'Stock exposición · Total',value:stats.stockexpo,icon:Car},\n    {key:'destino-stockexpo-expuestos' as const,label:'Stock exposición · En exposición',value:stats.stockexpoExpuestos,icon:Car},\n    {key:'destino-stockexpo-disponibles' as const,label:'Stock exposición · Sin exponer',value:stats.stockexpoDisponibles,icon:Car},
   ];
   const subgroupFilters = [
     { key: 'destino-demo' as const, label: 'Demo', value: stats.demo, icon: Car },
@@ -293,7 +291,7 @@ export default function StockManagement() {
 
         <Card className="overflow-hidden rounded-xl border-slate-200/80 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div><h2 className="font-semibold text-slate-900">{activeFilter === 'todos' ? 'Todos los vehículos registrados' : 'Vehículos en stock'}</h2><p className="mt-1 text-xs text-slate-500">Mostrando {filtered.length} de {activeFilter === 'todos' ? allVehicles.length : vehicles.length} unidades</p></div>
+            <div><h2 className="font-semibold text-slate-900">{activeFilter === 'todos' ? 'Todos los vehículos registrados' : 'Vehículos en stock'}</h2><p className="mt-1 text-xs text-slate-500">Mostrando {filtered.length} de {activeFilter === 'stocklocator' ? stats.stocklocator : activeFilter === 'entregados' ? stats.entregados : activeFilter === 'cedidos' ? stats.cedidos : vehicles.length} unidades</p></div>
             <div className="relative w-full sm:max-w-[520px]"><Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#0066b3]"/><Input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Buscar vehículo, VIN, VIN7, matrícula, cliente o color…" className="h-14 rounded-xl border-2 border-blue-200 bg-blue-50/40 pl-12 text-base shadow-sm focus-visible:border-[#0066b3]"/></div>
           </div>
           <div className="overflow-x-auto">
