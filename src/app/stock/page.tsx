@@ -263,6 +263,16 @@ export default function StockManagement() {
     };
     return values.some(humanName);
   };
+  // La columna de cliente debe mostrar los datos reales de la ficha aunque la unidad
+  // esté clasificada como renting/asignación de campaña y no como Cliente.
+  const getClientDisplay = (vehicle: any) => {
+    const ignored = new Set(["cliente","renting","entrega cliente","asignacion cliente","asignacion cliente renting","sin clasificar","stock expo","stock exposicion","demo","demo en uso","cedido","stock locator","—","-"]);
+    const candidates = [vehicle.propietario, vehicle.clienteLogistica, vehicle.destinoLogistico, vehicle.clienteFinal, vehicle.entidadRenting]
+      .map(value => String(value || "").trim())
+      .filter(value => value && !ignored.has(normalizeStatus(value)));
+    return candidates[0] || "";
+  };
+
   // Inventario operativo actual: Stock Locator, entregados y cedidos quedan fuera.
   // Los registros Stock Locator se conservan para consulta en su filtro histórico exclusivo.
   const vehicles = allVehicles.filter(vehicle => !isDeliveredVehicle(vehicle) && !isCededVehicle(vehicle) && !isStockLocatorVehicle(vehicle));
@@ -449,7 +459,7 @@ export default function StockManagement() {
                     <td className="px-4 py-4"><div className="flex items-center gap-2 text-sm text-slate-600"><span className="h-3 w-3 shrink-0 rounded-full border border-slate-300 shadow-sm" style={{backgroundColor:color?.hex||'#e5e7eb'}}/><span>{color ? <><span className="font-medium">{color.name}</span>{!color.code.startsWith("GEN-") && <span className="ml-1.5 text-[10px] text-slate-400">({color.code})</span>}</> : car.colorExterior||'—'}</span></div></td>
                     <td className="px-4 py-4"><Badge variant="outline" className="rounded-full border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-medium text-slate-600">{isCededVehicle(car) ? (isStockLocatorVehicle(car) ? "Cedido · Stock Locator" : "Cedido") : getLogisticCategory(car)}</Badge></td>
                     <td className="px-4 py-4">{isStockExhibitionType(car) ? <Badge className="rounded-full border-0 bg-blue-50 px-2.5 py-1 text-[10px] font-medium text-[#00549a]">{getStockExhibitionDisplayLocation(car)}</Badge> : isCededVehicle(car) ? <Badge className="rounded-full border-0 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700">{isStockLocatorVehicle(car) ? "Cedido · Stock Locator" : "Cedido"}</Badge> : <Badge className="rounded-full border-0 bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600">{getLogisticCategory(car)} · {normalizeExhibitionLocation(car.ubicacion)}</Badge>}{(String(car.tipoLogistico||'').toLowerCase().includes('demo')||car.ubicacion==='Demo en uso'||String(car.estado||'').toLowerCase().includes('demo'))&&<div className="mt-1 space-y-0.5 text-[10px] text-slate-500"><div>Ubicación actual: {car.demoUbicacionActual||'Sin indicar'}</div><div>Lo conduce: {car.demoAsignadoA||'Sin asignar'}</div></div>}</td>
-                    <td className="px-4 py-4 text-xs text-slate-600">{isDemoVehicle(car) ? (car.demoAsignadoA || '—') : isCustomerVehicle(car) && !isLegacyStockExhibition(car) ? <><div className="font-semibold text-slate-800">{car.entidadRenting || car.clienteLogistica || car.destinoLogistico || car.propietario || 'Cliente sin identificar'}</div>{car.propietario && <div className="mt-1 text-[10px] text-slate-400">Propietario: {car.propietario}</div>}</> : '—'}</td>
+                    <td className="px-4 py-4 text-xs text-slate-600">{isDemoVehicle(car) ? (car.demoAsignadoA || '—') : !isLegacyStockExhibition(car) && getClientDisplay(car) ? <div className="font-semibold text-slate-800">{getClientDisplay(car)}</div> : isCustomerVehicle(car) && !isLegacyStockExhibition(car) ? <span className="text-slate-400">Cliente sin identificar</span> : '—'}</td>
                     <td className="px-4 py-4 text-right text-sm tabular-nums text-slate-600">{days===null?'—':days}</td>
                     <td className="px-5 py-4"><div className="flex items-center justify-end gap-1"><button type="button" title="Eliminar vehículo" aria-label={"Eliminar " + (car.modelo || "vehículo")} disabled={deletingVehicleId===car.id} onClick={e=>{e.stopPropagation();deleteVehicleQuickly(car)}} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50">{deletingVehicleId===car.id?<Loader2 className="h-4 w-4 animate-spin"/>:<MoreHorizontal className="h-4 w-4"/>}</button><ArrowUpRight className="h-4 w-4 text-slate-400"/></div></td>
                   </tr>
