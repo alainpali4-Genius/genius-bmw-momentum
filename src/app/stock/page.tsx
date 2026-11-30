@@ -187,15 +187,15 @@ export default function StockManagement() {
   }, [db, vehicles]);
 
   const stats = useMemo(() => ({
-    total: allVehicles.length,
+    total: vehicles.length,
     exposicion: vehicles.filter(isExhibitionVehicle).length,
     terraza: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'terraza' && !isStockExhibitionType(v)).length,
     entreplanta: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta' && !isStockExhibitionType(v)).length,
-    demo: allVehicles.filter(isDemoVehicle).length,
+    demo: vehicles.filter(isDemoVehicle).length,
     entrega: vehicles.filter(v => normalizeStatus(v.ubicacion).includes('entrega') && !isStockExhibitionType(v)).length,
     stockexpo: vehicles.filter(isStockExhibitionType).length,
-    renting: allVehicles.filter(isRentingVehicle).length,
-    clientes: allVehicles.filter(isCustomerVehicle).length,
+    renting: vehicles.filter(isRentingVehicle).length,
+    clientes: vehicles.filter(isCustomerVehicle).length,
     entregados: allVehicles.filter(isDeliveredVehicle).length,
     cedidos: allVehicles.filter(isCededVehicle).length,
     stocklocator: allVehicles.filter(isStockLocatorVehicle).length,
@@ -212,7 +212,9 @@ export default function StockManagement() {
     else if (activeFilter === 'demo' || activeFilter === 'destino-demo') result = allVehicles.filter(isDemoVehicle);
     else if (activeFilter === 'entrega') result = result.filter(v => normalizeStatus(v.ubicacion).includes('entrega') && !isStockExhibitionType(v));
     else if (activeFilter === 'exposicion') result = vehicles.filter(isExhibitionVehicle);
-    else if (activeFilter === 'destino-stockexpo') result = vehicles.filter(isStockExhibitionType);\n    else if (activeFilter === 'destino-stockexpo-expuestos') result = vehicles.filter(isExhibitionVehicle);\n    else if (activeFilter === 'destino-stockexpo-disponibles') result = vehicles.filter(v => isStockExhibitionType(v) && !isExhibitionVehicle(v));
+    else if (activeFilter === 'destino-stockexpo') result = vehicles.filter(isStockExhibitionType);
+    else if (activeFilter === 'destino-stockexpo-expuestos') result = vehicles.filter(isExhibitionVehicle);
+    else if (activeFilter === 'destino-stockexpo-disponibles') result = vehicles.filter(v => isStockExhibitionType(v) && !isExhibitionVehicle(v));
     else if (activeFilter === 'destino-renting') result = allVehicles.filter(isRentingVehicle);
     else if (activeFilter === 'destino-clientes') result = allVehicles.filter(isCustomerVehicle);
     const q = searchTerm.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
