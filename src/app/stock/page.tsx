@@ -77,7 +77,7 @@ export default function StockManagement() {
           const movement = item.data() as any;
           const action = normalizeText(movement.tipoAccion || movement.tipo);
           const detail = normalizeText(movement.detalles || movement.detalle);
-          if ((action.includes("entrega") || detail.includes("vehiculo entregado")) && movement.vehiculoId) {
+          if ((action === "entrega" || detail.includes("vehiculo entregado al cliente final")) && movement.vehiculoId) {
             completedMovementIds.add(String(movement.vehiculoId));
           }
         });
@@ -102,7 +102,7 @@ export default function StockManagement() {
             // o cuando el propio registro de entrega solo conserva ese VIN7.
             const distinctFullVins = new Set(matches.map(item => {
               const rawVin = normalizeKey(item.vin || item.vinCompleto || item.bastidor || item.chasis || item.vehicleVin);
-              const infoVin7 = String(item.vehiculoInfo || "").match(/\\(([A-Z0-9]{7})\\)/i)?.[1];
+              const infoVin7 = String(item.vehiculoInfo || "").match(/\(([A-Z0-9]{7})\)/i)?.[1];
               return rawVin.length > 7 ? rawVin : normalizeKey(infoVin7 || rawVin);
             }).filter(Boolean));
             if (distinctFullVins.size <= 1 && matches.length) linkedDelivery = matches[0];
