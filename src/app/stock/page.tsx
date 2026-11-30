@@ -34,7 +34,7 @@ export default function StockManagement() {
         const deliverySnapshot = await getDocs(collection(db, "entregas"));
         const vehicles = (rawVehicles || []) as any[];
         const deliveries = deliverySnapshot.docs.map(item => ({ id: item.id, ...item.data() } as any))
-          .filter(item => String(item.estado || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim() === "entregado");
+          .filter(item => String(item.estado || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "entregado");
 
         const byVehicleId = new Map<string, any[]>();
         const byFullVin = new Map<string, any[]>();
@@ -52,8 +52,8 @@ export default function StockManagement() {
         vehicles.forEach(vehicle => {
           const fullVin = normalizeDeliveryKey(vehicle.vin);
           const vin7 = normalizeDeliveryKey(vehicle.vin7) || (fullVin.length >= 7 ? fullVin.slice(-7) : "");
-          const alreadyDelivered = String(vehicle.estado || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim() === "entregado"
-            || String(vehicle.ubicacion || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim() === "entregado";
+          const alreadyDelivered = String(vehicle.estado || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "entregado"
+            || String(vehicle.ubicacion || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "entregado";
 
           let linkedDelivery = (byVehicleId.get(String(vehicle.id)) || [])[0];
           if (!linkedDelivery && fullVin.length >= 7) {
