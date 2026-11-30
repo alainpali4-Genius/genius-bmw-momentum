@@ -187,15 +187,15 @@ export default function StockManagement() {
   }, [db, vehicles]);
 
   const stats = useMemo(() => ({
-    total: vehicles.length,
+    // Ubicación física: cada vehículo cuenta en la zona donde está realmente aparcado,
+    // independientemente de su categoría logística.
     exposicion: vehicles.filter(isExhibitionVehicle).length,
-    stockexpoExpuestos: vehicles.filter(isExhibitionVehicle).length,
+    entreplanta: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta').length,
+    terraza: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'terraza').length,
+    entrega: vehicles.filter(v => normalizeStatus(v.ubicacion).includes('entrega')).length,
+    // Stock exposición disponible: pertenece a stock expo, pero no ocupa una plaza P1-P15.
     stockexpoDisponibles: vehicles.filter(v => isStockExhibitionType(v) && !isExhibitionVehicle(v)).length,
-    terraza: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'terraza' && !isStockExhibitionType(v)).length,
-    entreplanta: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta' && !isStockExhibitionType(v)).length,
     demo: vehicles.filter(isDemoVehicle).length,
-    entrega: vehicles.filter(v => normalizeStatus(v.ubicacion).includes('entrega') && !isStockExhibitionType(v)).length,
-    stockexpo: vehicles.filter(isStockExhibitionType).length,
     renting: vehicles.filter(isRentingVehicle).length,
     clientes: vehicles.filter(isCustomerVehicle).length,
     entregados: allVehicles.filter(isDeliveredVehicle).length,
@@ -209,10 +209,10 @@ export default function StockManagement() {
       : activeFilter === 'entregados' ? allVehicles.filter(isDeliveredVehicle)
       : activeFilter === 'stocklocator' ? allVehicles.filter(isStockLocatorVehicle)
       : vehicles;
-    if (activeFilter === 'terraza') result = result.filter(v => normalizeStatus(v.ubicacion) === 'terraza' && !isStockExhibitionType(v));
-    else if (activeFilter === 'entreplanta') result = result.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta' && !isStockExhibitionType(v));
+    if (activeFilter === 'terraza') result = result.filter(v => normalizeStatus(v.ubicacion) === 'terraza');
+    else if (activeFilter === 'entreplanta') result = result.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta');
     else if (activeFilter === 'demo' || activeFilter === 'destino-demo') result = allVehicles.filter(isDemoVehicle);
-    else if (activeFilter === 'entrega') result = result.filter(v => normalizeStatus(v.ubicacion).includes('entrega') && !isStockExhibitionType(v));
+    else if (activeFilter === 'entrega') result = result.filter(v => normalizeStatus(v.ubicacion).includes('entrega'));
     else if (activeFilter === 'exposicion') result = vehicles.filter(isExhibitionVehicle);
     else if (activeFilter === 'destino-stockexpo') result = vehicles.filter(isStockExhibitionType);
     else if (activeFilter === 'destino-stockexpo-expuestos') result = vehicles.filter(isExhibitionVehicle);
@@ -243,14 +243,11 @@ export default function StockManagement() {
   }, [filtered, sortKey, sortDirection]);
 
   const filters = [
-    {key:'todos' as const,label:'Total vehículos',value:stats.total,icon:Car},
-    {key:'exposicion' as const,label:'Exposición',value:stats.exposicion,icon:Car},
     {key:'entreplanta' as const,label:'Entreplanta',value:stats.entreplanta,icon:LayoutGrid},
     {key:'terraza' as const,label:'Terraza',value:stats.terraza,icon:MapPin},
     {key:'entrega' as const,label:'Zona de entrega',value:stats.entrega,icon:ArrowUpRight},
-    {key:'destino-stockexpo' as const,label:'Stock exposición · Total',value:stats.stockexpo,icon:Car},
-    {key:'destino-stockexpo-expuestos' as const,label:'Stock exposición · En exposición',value:stats.stockexpoExpuestos,icon:Car},
-    {key:'destino-stockexpo-disponibles' as const,label:'Stock exposición · Sin exponer',value:stats.stockexpoDisponibles,icon:Car},
+    {key:'exposicion' as const,label:'Exposición',value:stats.exposicion,icon:Car},
+    {key:'destino-stockexpo-disponibles' as const,label:'Stock exposición disponibles',value:stats.stockexpoDisponibles,icon:Car},
   ];
   const subgroupFilters = [
     { key: 'destino-demo' as const, label: 'Demo', value: stats.demo, icon: Car },
