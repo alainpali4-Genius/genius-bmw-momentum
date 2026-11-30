@@ -26,7 +26,7 @@ export default function StockManagement() {
   // Auditoría automática del inventario: normaliza entregas históricas ya existentes
   // y cualquier entrega confirmada que todavía conserve una ficha en stock.
   useEffect(() => {
-    if (!rawVehicles || deliveryReconciliationStarted.current) return;
+    if (loading || !rawVehicles || deliveryReconciliationStarted.current) return;
     deliveryReconciliationStarted.current = true;
     const normalizeDeliveryKey = (value: unknown) => String(value || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
     const reconcileDeliveredVehicles = async () => {
@@ -94,7 +94,7 @@ export default function StockManagement() {
     };
 
     void reconcileDeliveredVehicles();
-  }, [db, rawVehicles]);
+  }, [db, rawVehicles, loading]);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [sortKey, setSortKey] = useState<'vehicle'|'motor'|'color'|'logistic'|'location'|'client'|'days'>('vehicle');
