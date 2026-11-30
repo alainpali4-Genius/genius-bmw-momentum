@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFirestore, useCollection } from "@/firebase";
-import { collection, query, orderBy, writeBatch, doc, deleteDoc, getDocs } from "firebase/firestore";
+import { collection, query, writeBatch, doc, deleteDoc, getDocs } from "firebase/firestore";
 import { differenceInDays, parseISO, isValid } from "date-fns";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getVehicleColor } from "../showroom/page";
@@ -19,7 +19,7 @@ export default function StockManagement() {
   const db = useFirestore();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const vehiclesQuery = useMemo(() => query(collection(db, "vehiculos"), orderBy("createdAt", "desc")), [db]);
+  const vehiclesQuery = useMemo(() => query(collection(db, "vehiculos")), [db]);
   const { data: rawVehicles, loading } = useCollection(vehiclesQuery);
   const deliveryReconciliationStarted = useRef(false);
 
