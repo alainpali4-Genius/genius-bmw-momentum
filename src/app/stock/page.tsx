@@ -33,11 +33,12 @@ export default function StockManagement() {
     const normalizeText = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
     const reconcileDeliveredVehicles = async () => {
       try {
-        const [deliverySnapshot, movementSnapshot] = await Promise.all([
+        const [vehicleSnapshot, deliverySnapshot, movementSnapshot] = await Promise.all([
+          getDocs(collection(db, "vehiculos")),
           getDocs(collection(db, "entregas")),
           getDocs(collection(db, "movimientos"))
         ]);
-        const vehicles = (rawVehicles || []) as any[];
+        const vehicles = vehicleSnapshot.docs.map(item => ({ id: item.id, ...item.data() } as any));
         const completedDeliveries = deliverySnapshot.docs
           .map(item => ({ id: item.id, ...item.data() } as any))
           .filter(item => normalizeText(item.estado) === "entregado");
@@ -99,8 +100,12 @@ export default function StockManagement() {
             const matches = deliveryByIdentity.get(vin7) || [];
             // Solo se acepta VIN7 cuando todos los registros apuntan al mismo VIN completo
             // o cuando el propio registro de entrega solo conserva ese VIN7.
-            const distinctIds = new Set(matches.map(item => item.id));
-            if (distinctIds.size === 1 && matches.length) linkedDelivery = matches[0];
+            const distinctFullVins = new Set(matches.map(item => {
+              const rawVin = normalizeKey(item.vin || item.vinCompleto || item.bastidor || item.chasis || item.vehicleVin);
+              const infoVin7 = String(item.vehiculoInfo || "").match(/\\(([A-Z0-9]{7})\\)/i)?.[1];
+              return rawVin.length > 7 ? rawVin : normalizeKey(infoVin7 || rawVin);
+            }).filter(Boolean));
+            if (distinctFullVins.size <= 1 && matches.length) linkedDelivery = matches[0];
           }
           if (!linkedDelivery && plate) {
             const matches = deliveryByPlate.get(plate) || [];
