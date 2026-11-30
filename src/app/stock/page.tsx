@@ -90,6 +90,7 @@ export default function StockManagement() {
   };
   const normalizeStatus = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   const logisticCategoryLabel = (value: unknown) => { const normalized = normalizeStatus(value); if (normalized.includes("stock expo") || normalized.includes("stock exposicion")) return "Stock exposición"; return String(value || "Stock Expo").trim(); };
+  const isStockLocatorVehicle = (vehicle: any) => vehicle.stockLocator === true || normalizeStatus(vehicle.cedidoTipo).includes("stock locator") || [vehicle.tipoLogistico, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial].some(value => normalizeStatus(value).includes("stock locator"));
   const isStockExhibitionType = (vehicle: any) => {
     if (isStockLocatorVehicle(vehicle)) return false;
     const values = [vehicle?.tipoLogistico, vehicle?.categoria, vehicle?.categoriaStock, vehicle?.categoriaComercial, vehicle?.clienteLogistica, vehicle?.destinoLogistico, vehicle?.entidadRenting, vehicle?.propietario];
@@ -115,7 +116,6 @@ export default function StockManagement() {
   const isLegacyStockExhibition = (vehicle: any) => [vehicle?.clienteLogistica, vehicle?.destinoLogistico, vehicle?.entidadRenting, vehicle?.propietario].some(value => ["stock expo","stock exposicion"].includes(normalizeStatus(value)));
   const getLogisticCategory = (vehicle: any) => isLegacyStockExhibition(vehicle) ? "Stock exposición" : isDemoVehicle(vehicle) ? "Demo" : isCustomerVehicle(vehicle) ? "Cliente" : logisticCategoryLabel(vehicle.tipoLogistico);
   const isDeliveredVehicle = (vehicle: any) => !isStockLocatorVehicle(vehicle) && (normalizeStatus(vehicle.estado) === "entregado" || normalizeStatus(vehicle.ubicacion) === "entregado");
-  const isStockLocatorVehicle = (vehicle: any) => vehicle.stockLocator === true || normalizeStatus(vehicle.cedidoTipo).includes("stock locator") || [vehicle.tipoLogistico, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial].some(value => normalizeStatus(value).includes("stock locator"));
   const isCededVehicle = (vehicle: any) => !isStockLocatorVehicle(vehicle) && !isDeliveredVehicle(vehicle) && !isStockExhibitionType(vehicle) && [vehicle.estado, vehicle.ubicacion, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial, vehicle.cedidoTipo, vehicle.tipoLogistico, vehicle.destinoLogistico].some(value => normalizeStatus(value).includes("cedido"));
   const isDemoVehicle = (vehicle: any) => !isStockExhibitionType(vehicle) && !isStockLocatorVehicle(vehicle) && !isCededVehicle(vehicle) && !isDeliveredVehicle(vehicle) && (String(vehicle.tipoLogistico || "").toLowerCase().includes("demo") || String(vehicle.ubicacion || "").toLowerCase() === "demo en uso" || String(vehicle.estado || "").toLowerCase().includes("demo"));
   const rentingKeywords = ["arval","alphabet","ayvens","caixabank","caixa","camp caixa","camp al","bbva","santander","bankinter","leaseplan","ald automotive","bnp paribas","mobility","renting","flotas","fleet"];
@@ -189,6 +189,8 @@ export default function StockManagement() {
   const stats = useMemo(() => ({
     total: vehicles.length,
     exposicion: vehicles.filter(isExhibitionVehicle).length,
+    stockexpoExpuestos: vehicles.filter(isExhibitionVehicle).length,
+    stockexpoDisponibles: vehicles.filter(v => isStockExhibitionType(v) && !isExhibitionVehicle(v)).length,
     terraza: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'terraza' && !isStockExhibitionType(v)).length,
     entreplanta: vehicles.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta' && !isStockExhibitionType(v)).length,
     demo: vehicles.filter(isDemoVehicle).length,
@@ -246,7 +248,9 @@ export default function StockManagement() {
     {key:'entreplanta' as const,label:'Entreplanta',value:stats.entreplanta,icon:LayoutGrid},
     {key:'terraza' as const,label:'Terraza',value:stats.terraza,icon:MapPin},
     {key:'entrega' as const,label:'Zona de entrega',value:stats.entrega,icon:ArrowUpRight},
-    {key:'destino-stockexpo' as const,label:'Stock exposición · Total',value:stats.stockexpo,icon:Car},\n    {key:'destino-stockexpo-expuestos' as const,label:'Stock exposición · En exposición',value:stats.stockexpoExpuestos,icon:Car},\n    {key:'destino-stockexpo-disponibles' as const,label:'Stock exposición · Sin exponer',value:stats.stockexpoDisponibles,icon:Car},
+    {key:'destino-stockexpo' as const,label:'Stock exposición · Total',value:stats.stockexpo,icon:Car},
+    {key:'destino-stockexpo-expuestos' as const,label:'Stock exposición · En exposición',value:stats.stockexpoExpuestos,icon:Car},
+    {key:'destino-stockexpo-disponibles' as const,label:'Stock exposición · Sin exponer',value:stats.stockexpoDisponibles,icon:Car},
   ];
   const subgroupFilters = [
     { key: 'destino-demo' as const, label: 'Demo', value: stats.demo, icon: Car },
