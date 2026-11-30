@@ -58,7 +58,8 @@ export default function StockManagement() {
           let linkedDelivery = (byVehicleId.get(String(vehicle.id)) || [])[0];
           if (!linkedDelivery && fullVin.length >= 7) {
             const exactMatches = byFullVin.get(fullVin) || [];
-            if (exactMatches.length === 1) linkedDelivery = exactMatches[0];
+            const exactVinValues = new Set(exactMatches.map(item => normalizeDeliveryKey(item.vin)).filter(Boolean));
+            if (exactVinValues.size === 1 && exactMatches.length) linkedDelivery = exactMatches[0];
           }
           if (!linkedDelivery && vin7) {
             const shortMatches = byVin7.get(vin7) || [];
@@ -165,7 +166,7 @@ export default function StockManagement() {
   };
   const normalizeStatus = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   const logisticCategoryLabel = (value: unknown) => { const normalized = normalizeStatus(value); if (normalized.includes("stock expo") || normalized.includes("stock exposicion")) return "Stock exposición"; return String(value || "Stock Expo").trim(); };
-  const isStockLocatorVehicle = (vehicle: any) => vehicle.stockLocator === true || normalizeStatus(vehicle.cedidoTipo).includes("stock locator") || [vehicle.tipoLogistico, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial].some(value => normalizeStatus(value).includes("stock locator"));
+  const isStockLocatorVehicle = (vehicle: any) => normalizeStatus(vehicle.estado) !== "entregado" && normalizeStatus(vehicle.ubicacion) !== "entregado" && (vehicle.stockLocator === true || normalizeStatus(vehicle.cedidoTipo).includes("stock locator") || [vehicle.tipoLogistico, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial].some(value => normalizeStatus(value).includes("stock locator")));
   const isStockExhibitionType = (vehicle: any) => {
     if (isStockLocatorVehicle(vehicle)) return false;
     const values = [vehicle?.tipoLogistico, vehicle?.categoria, vehicle?.categoriaStock, vehicle?.categoriaComercial, vehicle?.clienteLogistica, vehicle?.destinoLogistico, vehicle?.entidadRenting, vehicle?.propietario];
