@@ -100,16 +100,28 @@ export default function LoginPage() {
   const handleAccessRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setError(""); setNotice(""); setBusy(true);
     try {
-      const response = await fetch("/api/access", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "request", name: requestName, email, department: requestDepartment, reason: requestReason }),
-      });
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+      let response: Response;
+      try {
+        response = await fetch("/api/access", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "request", name: requestName, email, department: requestDepartment, reason: requestReason }),
+          signal: controller.signal,
+        });
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se ha podido enviar la solicitud.");
       setNotice("Solicitud registrada correctamente. El administrador podrá revisarla desde el panel de usuarios y accesos.");
       setRequestName(""); setRequestDepartment(""); setRequestReason("");
-    } catch (e: any) { setError(e?.message || "No se ha podido enviar la solicitud."); }
-    finally { setBusy(false); }
+    } catch (e: any) {
+      setError(e?.name === "AbortError"
+        ? "La solicitud está tardando demasiado. No se ha recibido confirmación; espera un momento antes de volver a intentarlo."
+        : e?.message || "No se ha podido enviar la solicitud.");
+    } finally { setBusy(false); }
   };
 
   const saveMedia = () => {
