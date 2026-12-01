@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
       adminDb.collection("invitations").orderBy("createdAt", "desc").limit(100).get(),
       adminDb.collection("users").limit(200).get(),
     ]);
-    const serialize = (snap: FirebaseFirestore.QuerySnapshot) => snap.docs.map(doc => {
+    const serialize = (snap: any) => snap.docs.map(doc => {
       const data = doc.data();
       const { tokenHash, ...safeData } = data;
       return { id: doc.id, ...safeData, createdAt: data.createdAt?.toDate?.().toISOString() || null, expiresAt: data.expiresAt?.toDate?.().toISOString() || null };
