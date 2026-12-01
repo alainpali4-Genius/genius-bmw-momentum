@@ -12,21 +12,6 @@ function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-async function sendEmail(to: string, subject: string, html: string) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.RESEND_FROM_EMAIL;
-  if (!apiKey || !from) throw new Error("Faltan RESEND_API_KEY o RESEND_FROM_EMAIL en Vercel.");
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: [to], subject, html }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Resend no pudo enviar el correo: ${detail.slice(0, 300)}`);
-  }
-}
-
 async function requireAdmin(request: NextRequest) {
   const bearer = request.headers.get("authorization") || "";
   const token = bearer.startsWith("Bearer ") ? bearer.slice(7) : "";
@@ -82,21 +67,9 @@ async function createInvitation(email: string, role: string, createdBy: string) 
   await getAdminDb().collection("invitations").doc(normalizedEmail).set(invitation);
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://genius-bmw-momentum.vercel.app";
   const link = `${baseUrl.replace(/\/$/, "")}/register?email=${encodeURIComponent(normalizedEmail)}&token=${encodeURIComponent(token)}`;
-  try {
-    await sendEmail(
-      normalizedEmail,
-      "Invitación a Genius BMW Momentum",
-      `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Genius BMW Momentum</h2><p>Has recibido una invitación para acceder a la plataforma de Momentum Navarra.</p><p>El enlace es personal y caduca en 72 horas. Si no has solicitado este acceso, ignora este correo.</p><p style="margin:28px 0"><a href="${link}" style="background:#0066b3;color:white;padding:13px 22px;border-radius:8px;text-decoration:none">Activar mi cuenta</a></p><p style="font-size:12px;color:#64748b">No compartas este enlace. Solo puede utilizarse una vez.</p></div>`
-    );
-  } catch (error) {
-    await getAdminDb().collection("invitations").doc(normalizedEmail).update({
-      status: "delivery_failed",
-      tokenHash: FieldValue.delete(),
-      deliveryFailedAt: FieldValue.serverTimestamp(),
-    });
-    throw error;
-  }
-  return { email: normalizedEmail, role, expiresAt: expiresAt.toDate().toISOString() };
+  // No dependemos de un proveedor de correo: el administrador comparte el enlace
+  // personalmente. El token solo se almacena hasheado y caduca en 72 horas.
+  return { email: normalizedEmail, role, link, expiresAt: expiresAt.toDate().toISOString() };
 }
 
 export async function GET(request: NextRequest) {
@@ -121,34 +94,6 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const action = String(body?.action || "");
 
-    if (action === "password-reset") {
-      const email = String(body.email || "").trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Introduce un correo válido.");
-      const throttleRef = getAdminDb().collection("emailRateLimits").doc(hashToken(email));
-      const maySend = await getAdminDb().runTransaction(async tx => {
-        const throttle = await tx.get(throttleRef);
-        const lastSentAt = throttle.data()?.lastPasswordResetAt as Timestamp | undefined;
-        if (lastSentAt && Date.now() - lastSentAt.toMillis() < 60_000) return false;
-        tx.set(throttleRef, { lastPasswordResetAt: Timestamp.now() }, { merge: true });
-        return true;
-      });
-      if (!maySend) return NextResponse.json({ ok: true });
-      const user = await getAdminAuth().getUserByEmail(email).catch(error => {
-        if (error?.code === "auth/user-not-found") return null;
-        throw error;
-      });
-      // Always return the same success response for unknown addresses to avoid account enumeration.
-      if (!user || user.disabled) return NextResponse.json({ ok: true });
-      const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://genius-bmw-momentum.vercel.app";
-      const resetLink = await getAdminAuth().generatePasswordResetLink(email, { url: `${baseUrl.replace(/\/$/, "")}/login` });
-      await sendEmail(
-        email,
-        "Restablecer contraseña · Genius BMW Momentum",
-        `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Genius BMW Momentum</h2><p>Hemos recibido una solicitud para restablecer la contraseña de tu cuenta.</p><p style="margin:28px 0"><a href="${resetLink}" style="background:#0066b3;color:white;padding:13px 22px;border-radius:8px;text-decoration:none">Crear nueva contraseña</a></p><p>Si no has solicitado este cambio, ignora este correo. El enlace solo puede utilizarse una vez y caduca según la configuración de Firebase Authentication.</p></div>`
-      );
-      return NextResponse.json({ ok: true });
-    }
-
     if (action === "request") {
       const name = String(body.name || "").trim();
       const email = String(body.email || "").trim().toLowerCase();
@@ -170,18 +115,7 @@ export async function POST(request: NextRequest) {
       });
       if (!allowed) return NextResponse.json({ ok: true, emailSent: false });
       await ref.set({ name, email, department, reason, status: "pending", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
-      let emailSent = true;
-      try {
-        await sendEmail(
-          ADMIN_EMAIL,
-          "Nueva solicitud de acceso · Genius BMW Momentum",
-          `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Nueva solicitud de acceso</h2><p><b>Nombre:</b> ${escapeHtml(name)}</p><p><b>Correo:</b> ${escapeHtml(email)}</p><p><b>Departamento:</b> ${escapeHtml(department)}</p><p><b>Motivo:</b> ${escapeHtml(reason)}</p><p>Entra en Configuración → Usuarios y contraseñas para aprobar o rechazar la solicitud.</p></div>`
-        );
-      } catch (mailError) {
-        emailSent = false;
-        console.error("Solicitud guardada, pero falló la notificación Resend:", mailError);
-      }
-      return NextResponse.json({ ok: true, emailSent });
+      return NextResponse.json({ ok: true, emailSent: false, notification: "panel" });
     }
 
     if (action === "verify") {
