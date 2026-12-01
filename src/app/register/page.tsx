@@ -54,7 +54,7 @@ export default function RegisterPage() {
       const acceptanceResult = await acceptance.json();
       if (!acceptance.ok) throw new Error(acceptanceResult.error || "No se ha podido activar la invitación.");
       setSuccess("Cuenta creada. Abriendo tu espacio de trabajo…");
-      router.replace("/");
+      window.location.assign("/");
     } catch (e: any) {
       if (createdUser && auth.currentUser) {
         try { await auth.currentUser.delete(); } catch {}
