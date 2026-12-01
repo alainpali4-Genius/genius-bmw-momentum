@@ -107,5 +107,9 @@ service cloud.firestore {
     match /accessRequests/{email} {
       allow get, list, create, update, delete: if false;
     }
+
+    match /emailRateLimits/{emailHash} {
+      allow get, list, create, update, delete: if false;
+    }
   }
 }
