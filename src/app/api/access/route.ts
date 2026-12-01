@@ -108,12 +108,18 @@ export async function POST(request: NextRequest) {
       const old = await ref.get();
       if (old.exists && old.data()?.status === "pending") throw new Error("Ya existe una solicitud pendiente para este correo.");
       await ref.set({ name, email, department, reason, status: "pending", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
-      await sendEmail(
-        ADMIN_EMAIL,
-        "Nueva solicitud de acceso · Genius BMW Momentum",
-        `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Nueva solicitud de acceso</h2><p><b>Nombre:</b> ${escapeHtml(name)}</p><p><b>Correo:</b> ${escapeHtml(email)}</p><p><b>Departamento:</b> ${escapeHtml(department)}</p><p><b>Motivo:</b> ${escapeHtml(reason)}</p><p>Entra en Configuración → Usuarios y contraseñas para aprobar o rechazar la solicitud.</p></div>`
-      );
-      return NextResponse.json({ ok: true });
+      let emailSent = true;
+      try {
+        await sendEmail(
+          ADMIN_EMAIL,
+          "Nueva solicitud de acceso · Genius BMW Momentum",
+          `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Nueva solicitud de acceso</h2><p><b>Nombre:</b> ${escapeHtml(name)}</p><p><b>Correo:</b> ${escapeHtml(email)}</p><p><b>Departamento:</b> ${escapeHtml(department)}</p><p><b>Motivo:</b> ${escapeHtml(reason)}</p><p>Entra en Configuración → Usuarios y contraseñas para aprobar o rechazar la solicitud.</p></div>`
+        );
+      } catch (mailError) {
+        emailSent = false;
+        console.error("Solicitud guardada, pero falló la notificación Resend:", mailError);
+      }
+      return NextResponse.json({ ok: true, emailSent });
     }
 
     if (action === "verify") {
