@@ -95,6 +95,25 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const action = String(body?.action || "");
 
+    if (action === "password-reset") {
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error("Introduce un correo válido.");
+      const user = await adminAuth.getUserByEmail(email).catch(error => {
+        if (error?.code === "auth/user-not-found") return null;
+        throw error;
+      });
+      // Always return the same success response for unknown addresses to avoid account enumeration.
+      if (!user || user.disabled) return NextResponse.json({ ok: true });
+      const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://genius-bmw-momentum.vercel.app";
+      const resetLink = await adminAuth.generatePasswordResetLink(email, { url: `${baseUrl.replace(/\\/$/, "")}/login` });
+      await sendEmail(
+        email,
+        "Restablecer contraseña · Genius BMW Momentum",
+        `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Genius BMW Momentum</h2><p>Hemos recibido una solicitud para restablecer la contraseña de tu cuenta.</p><p style="margin:28px 0"><a href="${resetLink}" style="background:#0066b3;color:white;padding:13px 22px;border-radius:8px;text-decoration:none">Crear nueva contraseña</a></p><p>Si no has solicitado este cambio, ignora este correo. El enlace solo puede utilizarse una vez y caduca según la configuración de Firebase Authentication.</p></div>`
+      );
+      return NextResponse.json({ ok: true });
+    }
+
     if (action === "request") {
       const name = String(body.name || "").trim();
       const email = String(body.email || "").trim().toLowerCase();
