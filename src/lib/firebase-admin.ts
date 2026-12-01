@@ -15,14 +15,19 @@ function getAdminApp() {
   return initializeApp({ credential: cert(parsed) });
 }
 
-// Lazy initialization prevents Next.js build analysis from requiring production
-// secrets. Credentials are read only when an API request actually uses Firebase Admin.
+// Initialize lazily so Next.js builds do not require production secrets.
 export function getAdminAuth() {
   if (!cachedAuth) cachedAuth = getAuth(getAdminApp());
   return cachedAuth;
 }
 
 export function getAdminDb() {
-  if (!cachedDb) cachedDb = getFirestore(getAdminApp());
+  if (!cachedDb) {
+    const db = getFirestore(getAdminApp());
+    // REST transport is more reliable for short-lived serverless functions than
+    // opening a gRPC channel for every cold start on Vercel.
+    db.settings({ preferRest: true });
+    cachedDb = db;
+  }
   return cachedDb;
 }
