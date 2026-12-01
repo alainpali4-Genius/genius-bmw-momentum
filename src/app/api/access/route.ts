@@ -31,15 +31,29 @@ async function requireAdmin(request: NextRequest) {
   const bearer = request.headers.get("authorization") || "";
   const token = bearer.startsWith("Bearer ") ? bearer.slice(7) : "";
   if (!token) throw new Error("UNAUTHORIZED");
-  const decoded = await getAdminAuth().verifyIdToken(token);
+  const decoded = await getAdminAuth().verifyIdToken(token, true);
   if (decoded.email?.toLowerCase() !== ADMIN_EMAIL) throw new Error("FORBIDDEN");
   return decoded;
 }
 
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : "Error interno";
-  const status = message === "UNAUTHORIZED" ? 401 : message === "FORBIDDEN" ? 403 : 400;
-  return NextResponse.json({ error: message }, { status });
+  if (message === "UNAUTHORIZED") return NextResponse.json({ error: "Debes iniciar sesión." }, { status: 401 });
+  if (message === "FORBIDDEN") return NextResponse.json({ error: "No tienes permisos para esta operación." }, { status: 403 });
+
+  const safeErrors = [
+    "Correo electrónico no válido.", "Rol no válido.", "La cuenta administradora ya tiene acceso.",
+    "Ya existe una cuenta de Firebase con ese correo. Revisa su perfil antes de invitarla de nuevo.",
+    "Introduce un correo válido.", "Indica tu nombre completo.", "Indica tu departamento o concesionario.",
+    "Explica brevemente por qué necesitas acceso.", "Ya existe una solicitud pendiente para este correo.",
+    "La invitación no es válida.", "La invitación ha caducado, ya se ha utilizado o no corresponde a este correo.",
+    "La cuenta no coincide con la invitación.", "La invitación ha caducado o ya se ha utilizado.",
+    "La solicitud ya no está pendiente.", "Acción no reconocida."
+  ];
+  if (safeErrors.includes(message)) return NextResponse.json({ error: message }, { status: 400 });
+
+  console.error("Error interno en /api/access:", error);
+  return NextResponse.json({ error: "No se ha podido completar la operación. Inténtalo de nuevo." }, { status: 500 });
 }
 
 async function createInvitation(email: string, role: string, createdBy: string) {
@@ -47,7 +61,10 @@ async function createInvitation(email: string, role: string, createdBy: string) 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new Error("Correo electrónico no válido.");
   if (!ROLES.includes(role as typeof ROLES[number])) throw new Error("Rol no válido.");
   if (normalizedEmail === ADMIN_EMAIL) throw new Error("La cuenta administradora ya tiene acceso.");
-  const existing = await getAdminAuth().getUserByEmail(normalizedEmail).catch(() => null);
+  const existing = await getAdminAuth().getUserByEmail(normalizedEmail).catch(error => {
+    if (error?.code === "auth/user-not-found") return null;
+    throw error;
+  });
   if (existing) throw new Error("Ya existe una cuenta de Firebase con ese correo. Revisa su perfil antes de invitarla de nuevo.");
 
   const token = randomBytes(32).toString("base64url");
@@ -65,11 +82,20 @@ async function createInvitation(email: string, role: string, createdBy: string) 
   await getAdminDb().collection("invitations").doc(normalizedEmail).set(invitation);
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://genius-bmw-momentum.vercel.app";
   const link = `${baseUrl.replace(/\/$/, "")}/register?email=${encodeURIComponent(normalizedEmail)}&token=${encodeURIComponent(token)}`;
-  await sendEmail(
-    normalizedEmail,
-    "Invitación a Genius BMW Momentum",
-    `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Genius BMW Momentum</h2><p>Has recibido una invitación para acceder a la plataforma de Momentum Navarra.</p><p>El enlace es personal y caduca en 72 horas. Si no has solicitado este acceso, ignora este correo.</p><p style="margin:28px 0"><a href="${link}" style="background:#0066b3;color:white;padding:13px 22px;border-radius:8px;text-decoration:none">Activar mi cuenta</a></p><p style="font-size:12px;color:#64748b">No compartas este enlace. Solo puede utilizarse una vez.</p></div>`
-  );
+  try {
+    await sendEmail(
+      normalizedEmail,
+      "Invitación a Genius BMW Momentum",
+      `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2 style="color:#003399">Genius BMW Momentum</h2><p>Has recibido una invitación para acceder a la plataforma de Momentum Navarra.</p><p>El enlace es personal y caduca en 72 horas. Si no has solicitado este acceso, ignora este correo.</p><p style="margin:28px 0"><a href="${link}" style="background:#0066b3;color:white;padding:13px 22px;border-radius:8px;text-decoration:none">Activar mi cuenta</a></p><p style="font-size:12px;color:#64748b">No compartas este enlace. Solo puede utilizarse una vez.</p></div>`
+    );
+  } catch (error) {
+    await getAdminDb().collection("invitations").doc(normalizedEmail).update({
+      status: "delivery_failed",
+      tokenHash: FieldValue.delete(),
+      deliveryFailedAt: FieldValue.serverTimestamp(),
+    });
+    throw error;
+  }
   return { email: normalizedEmail, role, expiresAt: expiresAt.toDate().toISOString() };
 }
 
@@ -133,8 +159,16 @@ export async function POST(request: NextRequest) {
       if (!department || department.length > 100) throw new Error("Indica tu departamento o concesionario.");
       if (!reason || reason.length > 500) throw new Error("Explica brevemente por qué necesitas acceso.");
       const ref = getAdminDb().collection("accessRequests").doc(email);
-      const old = await ref.get();
-      if (old.exists && old.data()?.status === "pending") throw new Error("Ya existe una solicitud pendiente para este correo.");
+      const rateRef = getAdminDb().collection("emailRateLimits").doc(hashToken(email));
+      const allowed = await getAdminDb().runTransaction(async tx => {
+        const [old, rate] = await Promise.all([tx.get(ref), tx.get(rateRef)]);
+        if (old.exists && old.data()?.status === "pending") throw new Error("Ya existe una solicitud pendiente para este correo.");
+        const lastRequest = rate.data()?.lastAccessRequestAt as Timestamp | undefined;
+        if (lastRequest && Date.now() - lastRequest.toMillis() < 5 * 60_000) return false;
+        tx.set(rateRef, { lastAccessRequestAt: Timestamp.now() }, { merge: true });
+        return true;
+      });
+      if (!allowed) return NextResponse.json({ ok: true, emailSent: false });
       await ref.set({ name, email, department, reason, status: "pending", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       let emailSent = true;
       try {
@@ -153,7 +187,7 @@ export async function POST(request: NextRequest) {
     if (action === "verify") {
       const email = String(body.email || "").trim().toLowerCase();
       const token = String(body.token || "");
-      if (!email || token.length < 20) throw new Error("La invitación no es válida.");
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || token.length < 20 || token.length > 200) throw new Error("La invitación no es válida.");
       const snap = await getAdminDb().collection("invitations").doc(email).get();
       const data = snap.data();
       if (!data || data.status !== "pending" || data.tokenHash !== hashToken(token) || !data.expiresAt || data.expiresAt.toMillis() <= Date.now()) {
@@ -170,7 +204,7 @@ export async function POST(request: NextRequest) {
       const email = String(body.email || "").trim().toLowerCase();
       const token = String(body.token || "");
       const name = String(body.name || "").trim();
-      if (!decoded.email || decoded.email.toLowerCase() !== email || !name) throw new Error("La cuenta no coincide con la invitación.");
+      if (!decoded.email || decoded.email.toLowerCase() !== email || name.length < 2 || name.length > 100 || token.length < 20 || token.length > 200) throw new Error("La cuenta no coincide con la invitación.");
       const ref = getAdminDb().collection("invitations").doc(email);
       await getAdminDb().runTransaction(async tx => {
         const snap = await tx.get(ref);
