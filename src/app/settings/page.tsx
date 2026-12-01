@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Settings, ShieldCheck, Database, Palette, MapPin, ClipboardList,
   Download, Car, Users, SlidersHorizontal, FileJson, AlertTriangle,
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useFirestore, useCollection, useAuth } from "@/firebase";
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "firebase/auth";
-import { collection, doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { collection } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 
 type Section = "general" | "stock" | "backup" | "users" | "security";
@@ -54,6 +54,10 @@ export default function SettingsPage() {
   const [inviteRole, setInviteRole] = useState<"manager" | "operator" | "viewer">("operator");
   const [inviting, setInviting] = useState(false);
   const [inviteMessage, setInviteMessage] = useState("");
+  const [accessRequests, setAccessRequests] = useState<any[]>([]);
+  const [accessInvitations, setAccessInvitations] = useState<any[]>([]);
+  const [loadingAccess, setLoadingAccess] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState("");
   const usersQuery = useMemo(() => collection(db, "users"), [db]);
   const { data: userProfiles } = useCollection(usersQuery);
 
@@ -79,6 +83,66 @@ export default function SettingsPage() {
     { label: "Entregas", value: deliveries.length },
     { label: "Incidencias", value: incidents.length },
   ];
+
+  const refreshAccessData = async () => {
+    if (!currentUser) return;
+    setLoadingAccess(true);
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch("/api/access", { headers: { Authorization: `Bearer ${token}` } });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudieron cargar las solicitudes.");
+      setAccessRequests(result.requests || []);
+      setAccessInvitations(result.invitations || []);
+    } catch (error) {
+      console.error("Error cargando solicitudes de acceso:", error);
+      setInviteMessage("No se pudieron cargar las solicitudes. Comprueba la configuración del servidor.");
+    } finally { setLoadingAccess(false); }
+  };
+
+  useEffect(() => {
+    if (active === "users") void refreshAccessData();
+  }, [active, currentUser]);
+
+  const submitInvite = async () => {
+    setInviteMessage("");
+    const email = inviteEmail.trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { setInviteMessage("Introduce un correo válido."); return; }
+    if (email === currentUser?.email?.toLowerCase()) { setInviteMessage("Esta cuenta ya es administradora."); return; }
+    if (!currentUser) { setInviteMessage("No hay una sesión de administrador válida."); return; }
+    setInviting(true);
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch("/api/access", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "invite", email, role: inviteRole, createdBy: currentUser.uid }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo enviar la invitación.");
+      setInviteMessage(`Invitación enviada a ${email}. El enlace caduca en 72 horas.`);
+      setInviteEmail("");
+      await refreshAccessData();
+    } catch (error: any) { setInviteMessage(error?.message || "No se pudo enviar la invitación."); }
+    finally { setInviting(false); }
+  };
+
+  const reviewRequest = async (email: string, action: "approve" | "reject") => {
+    if (!currentUser) return;
+    setReviewBusy(email);
+    setInviteMessage("");
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch("/api/access", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action, email, role: "operator" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo tramitar la solicitud.");
+      setInviteMessage(action === "approve" ? `Solicitud aprobada. Se ha enviado una invitación a ${email}.` : `Solicitud de ${email} rechazada.`);
+      await refreshAccessData();
+    } catch (error: any) { setInviteMessage(error?.message || "No se pudo tramitar la solicitud."); }
+    finally { setReviewBusy(""); }
+  };
 
   const exportAll = () => {
     if (loading) return;
@@ -183,9 +247,14 @@ export default function SettingsPage() {
                   <div><label className="mb-1 block text-xs font-semibold text-slate-600">Correo electrónico</label><input type="email" value={inviteEmail} onChange={e=>setInviteEmail(e.target.value)} placeholder="usuario@concesionario.es" className="w-full rounded-lg border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-600"/></div>
                   <div><label className="mb-1 block text-xs font-semibold text-slate-600">Rol</label><select value={inviteRole} onChange={e=>setInviteRole(e.target.value as any)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm"><option value="manager">Responsable</option><option value="operator">Operador</option><option value="viewer">Solo lectura</option></select></div>
                 </div>
-                <Button disabled={inviting || !inviteEmail.trim() || currentUser?.email?.toLowerCase() !== "a.henares@momentummotor.es"} onClick={async()=>{setInviteMessage("");const email=inviteEmail.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setInviteMessage("Introduce un correo válido.");return;}if(email===currentUser?.email?.toLowerCase()){setInviteMessage("Esta cuenta ya es administradora.");return;}setInviting(true);try{await setDoc(doc(db,"invitations",email),{email,tenantId:"momentum-navarra",role:inviteRole,status:"pending",createdAt:serverTimestamp(),createdBy:currentUser?.uid||null});setInviteMessage("Invitación creada. Comparte con el usuario el enlace de la aplicación y la ruta /register.");setInviteEmail("");}catch(error){console.error(error);setInviteMessage("No se pudo crear la invitación. Comprueba que has iniciado sesión como administrador.");}finally{setInviting(false);}}} className="bg-[#0066b3] text-white hover:bg-[#00549a]">{inviting?"Creando invitación…":"Crear invitación"}</Button>
+                <Button disabled={inviting || !inviteEmail.trim() || currentUser?.email?.toLowerCase() !== "a.henares@momentummotor.es"} onClick={submitInvite} className="bg-[#0066b3] text-white hover:bg-[#00549a]">{inviting?"Enviando invitación…":"Enviar invitación por correo"}</Button>
                 {inviteMessage && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{inviteMessage}</p>}
-                <div className="border-t border-slate-100 pt-3"><h4 className="mb-2 text-sm font-semibold text-slate-800">Cuentas activas</h4>{(userProfiles||[]).length ? <div className="space-y-2">{(userProfiles||[]).map((profile:any)=><div key={profile.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><div><p className="text-sm font-medium text-slate-800">{profile.displayName||profile.email}</p><p className="text-xs text-slate-500">{profile.email}</p></div><Badge variant="outline">{profile.role||"usuario"}</Badge></div>)}</div>:<p className="text-xs text-slate-500">Todavía no hay perfiles adicionales registrados.</p>}</div>
+                <div className="border-t border-slate-100 pt-4">
+                  <div className="mb-3 flex items-center justify-between gap-3"><div><h4 className="text-sm font-semibold text-slate-800">Solicitudes de acceso</h4><p className="text-xs text-slate-500">Las solicitudes aprobadas reciben automáticamente una invitación personal.</p></div><Button variant="outline" size="sm" onClick={refreshAccessData} disabled={loadingAccess}>{loadingAccess?"Actualizando…":"Actualizar"}</Button></div>
+                  {loadingAccess ? <p className="text-sm text-slate-500">Cargando solicitudes…</p> : accessRequests.filter(item=>item.status==="pending").length ? <div className="space-y-3">{accessRequests.filter(item=>item.status==="pending").map((item:any)=><div key={item.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold text-slate-900">{item.name}</p><p className="text-xs text-slate-500">{item.email} · {item.department}</p></div><Badge variant="outline">Pendiente</Badge></div><p className="mt-2 text-sm text-slate-600">{item.reason}</p><div className="mt-3 flex gap-2"><Button size="sm" disabled={!!reviewBusy} onClick={()=>reviewRequest(item.email,"approve")} className="bg-[#0066b3] text-white hover:bg-[#00549a]">{reviewBusy===item.email?"Procesando…":"Aprobar y enviar invitación"}</Button><Button size="sm" variant="outline" disabled={!!reviewBusy} onClick={()=>reviewRequest(item.email,"reject")}>Rechazar</Button></div></div>)}</div> : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">No hay solicitudes pendientes.</p>}
+                </div>
+                <div className="border-t border-slate-100 pt-4"><h4 className="mb-2 text-sm font-semibold text-slate-800">Últimas invitaciones</h4>{accessInvitations.length ? <div className="space-y-2">{accessInvitations.slice(0,8).map((item:any)=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><div><p className="text-sm font-medium text-slate-800">{item.email}</p><p className="text-xs text-slate-500">{item.expiresAt ? `Caduca: ${new Date(item.expiresAt).toLocaleString("es-ES")}` : "Invitación anterior"}</p></div><Badge variant="outline">{item.status}</Badge></div>)}</div>:<p className="text-xs text-slate-500">Todavía no hay invitaciones.</p>}</div>
+<h4 className="mb-2 text-sm font-semibold text-slate-800">Cuentas activas</h4>{(userProfiles||[]).length ? <div className="space-y-2">{(userProfiles||[]).map((profile:any)=><div key={profile.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><div><p className="text-sm font-medium text-slate-800">{profile.displayName||profile.email}</p><p className="text-xs text-slate-500">{profile.email}</p></div><Badge variant="outline">{profile.role||"usuario"}</Badge></div>)}</div>:<p className="text-xs text-slate-500">Todavía no hay perfiles adicionales registrados.</p>}</div>
               </CardContent></Card>
             </>}
 
