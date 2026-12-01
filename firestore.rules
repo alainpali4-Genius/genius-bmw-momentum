@@ -60,24 +60,28 @@ service cloud.firestore {
         && collectionName != "tenants"
         && collectionName != "invitations"
         && collectionName != "accessRequests"
+        && collectionName != "emailRateLimits"
         && canReadTenantDocument();
 
       allow create: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
         && collectionName != "accessRequests"
+        && collectionName != "emailRateLimits"
         && canCreateTenantDocument();
 
       allow update: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
         && collectionName != "accessRequests"
+        && collectionName != "emailRateLimits"
         && canUpdateTenantDocument();
 
       allow delete: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
         && collectionName != "accessRequests"
+        && collectionName != "emailRateLimits"
         && canDeleteTenantDocument();
     }
 
