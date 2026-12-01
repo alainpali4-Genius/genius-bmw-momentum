@@ -24,6 +24,7 @@ export default function StockManagement() {
   const deliveryReconciliationStarted = useRef(false);
   const [reconcileRequested, setReconcileRequested] = useState(false);
   const [reconcilingDeliveries, setReconcilingDeliveries] = useState(false);
+  const [reconcileMessage, setReconcileMessage] = useState("");
 
   // La reconciliación histórica consume lecturas de todas las colecciones.
   // Se ejecuta solo bajo petición expresa, nunca al abrir la pantalla Stock.
@@ -36,12 +37,12 @@ export default function StockManagement() {
     const normalizeText = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
     const reconcileDeliveredVehicles = async () => {
       try {
-        const [vehicleSnapshot, deliverySnapshot, movementSnapshot] = await Promise.all([
-          getDocs(collection(db, "vehiculos")),
+        // Reutiliza los vehículos ya cargados por useCollection; evita una segunda lectura completa.
+        const [deliverySnapshot, movementSnapshot] = await Promise.all([
           getDocs(collection(db, "entregas")),
           getDocs(collection(db, "movimientos"))
         ]);
-        const vehicles = vehicleSnapshot.docs.map(item => ({ id: item.id, ...item.data() } as any));
+        const vehicles = (rawVehicles || []) as any[];
         const completedDeliveries = deliverySnapshot.docs
           .map(item => ({ id: item.id, ...item.data() } as any))
           .filter(item => normalizeText(item.estado) === "entregado");
@@ -139,9 +140,13 @@ export default function StockManagement() {
           updates.slice(index, index + 450).forEach(item => batch.update(doc(db, "vehiculos", item.id), item.patch));
           await batch.commit();
         }
-        console.info(`Auditoría de entregas finalizada. Vehículos revisados: ${vehicles.length}. Entregas completadas: ${completedDeliveries.length}. Fichas actualizadas: ${updates.length}.`);
+        const summary = `Auditoría terminada: ${vehicles.length} vehículos revisados, ${completedDeliveries.length} entregas completadas y ${updates.length} fichas actualizadas.`;
+        console.info(summary);
+        setReconcileMessage(summary);
       } catch (error) {
         console.error("No se pudo completar la auditoría manual de entregados:", error);
+        const reason = error instanceof Error ? error.message : String(error);
+        setReconcileMessage(`No se pudo completar la auditoría: ${reason}. No se han aplicado más cambios.`);
         deliveryReconciliationStarted.current = false;
       } finally {
         deliveryReconciliationStarted.current = false;
@@ -411,6 +416,7 @@ export default function StockManagement() {
             <Button className="h-10 rounded-lg bg-[#0066b3] text-white hover:bg-[#00549a]" onClick={() => router.push('/showroom?add=true')}><Plus className="mr-2 h-4 w-4"/> Añadir vehículo</Button>
           </div>
         </div>
+        {reconcileMessage && <div role="status" className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">{reconcileMessage}</div>}
 
         <section className="space-y-3">
           {duplicateGroups.length > 0 && <Card className="border-amber-200 bg-amber-50/70 shadow-sm"><CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-semibold text-amber-950">Se han detectado {duplicateGroups.length} bastidores repetidos</p><p className="mt-1 text-xs text-amber-800">Se conservará una ficha por VIN7, priorizando la más completa y completando sus campos vacíos antes de eliminar las demás.</p></div><Button onClick={cleanDuplicateVehicles} disabled={cleaningDuplicates} className="shrink-0 bg-amber-700 text-white hover:bg-amber-800">{cleaningDuplicates ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Depurando…</> : `Eliminar ${duplicateGroups.reduce((sum, [, group]) => sum + group.length - 1, 0)} duplicados`}</Button></CardContent></Card>}
