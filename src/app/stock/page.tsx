@@ -22,12 +22,15 @@ export default function StockManagement() {
   const vehiclesQuery = useMemo(() => query(collection(db, "vehiculos")), [db]);
   const { data: rawVehicles, loading } = useCollection(vehiclesQuery);
   const deliveryReconciliationStarted = useRef(false);
+  const [reconcileRequested, setReconcileRequested] = useState(false);
+  const [reconcilingDeliveries, setReconcilingDeliveries] = useState(false);
 
-  // Reconciliación global: cualquier entrega completada prevalece sobre la ubicación
-  // logística que conserve la ficha, incluso en registros históricos sin vehiculoId.
+  // La reconciliación histórica consume lecturas de todas las colecciones.
+  // Se ejecuta solo bajo petición expresa, nunca al abrir la pantalla Stock.
   useEffect(() => {
-    if (loading || !rawVehicles || deliveryReconciliationStarted.current) return;
+    if (!reconcileRequested || loading || !rawVehicles || deliveryReconciliationStarted.current) return;
     deliveryReconciliationStarted.current = true;
+    setReconcilingDeliveries(true);
 
     const normalizeKey = (value: unknown) => String(value || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
     const normalizeText = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -138,13 +141,16 @@ export default function StockManagement() {
         }
         console.info(`Auditoría de entregas finalizada. Vehículos revisados: ${vehicles.length}. Entregas completadas: ${completedDeliveries.length}. Fichas actualizadas: ${updates.length}.`);
       } catch (error) {
-        console.error("No se pudo completar la auditoría automática de entregados:", error);
+        console.error("No se pudo completar la auditoría manual de entregados:", error);
         deliveryReconciliationStarted.current = false;
+      } finally {
+        setReconcilingDeliveries(false);
+        setReconcileRequested(false);
       }
     };
 
     void reconcileDeliveredVehicles();
-  }, [db, rawVehicles, loading]);
+  }, [db, rawVehicles, loading, reconcileRequested]);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [sortKey, setSortKey] = useState<'vehicle'|'motor'|'color'|'logistic'|'location'|'client'|'days'>('vehicle');
@@ -399,7 +405,8 @@ export default function StockManagement() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#0066b3]">Inventario · Momentum Navarra</p><h1 className="text-3xl font-semibold tracking-tight text-slate-900">Gestión de stock</h1><p className="mt-1 text-sm text-slate-500">{stats.total} vehículos registrados en las zonas logísticas.</p></div>
           <div className="flex gap-2">
-            <Button variant="outline" className="h-10 rounded-lg border-slate-200 bg-white" onClick={() => router.push('/showroom')}><LayoutGrid className="mr-2 h-4 w-4"/> Ver plano</Button>
+            <Button variant="outline" className="h-10 rounded-lg border-slate-200 bg-white" onClick={() => setReconcileRequested(true)} disabled={reconcilingDeliveries || loading}><Loader2 className={`mr-2 h-4 w-4 ${reconcilingDeliveries ? "animate-spin" : "hidden"}`}/>{reconcilingDeliveries ? "Revisando entregas…" : "Auditar entregas"}</Button>
+             <Button variant="outline" className="h-10 rounded-lg border-slate-200 bg-white" onClick={() => router.push('/showroom')}><LayoutGrid className="mr-2 h-4 w-4"/> Ver plano</Button>
             <Button className="h-10 rounded-lg bg-[#0066b3] text-white hover:bg-[#00549a]" onClick={() => router.push('/showroom?add=true')}><Plus className="mr-2 h-4 w-4"/> Añadir vehículo</Button>
           </div>
         </div>
