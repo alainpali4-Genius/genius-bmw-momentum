@@ -163,7 +163,7 @@ export async function POST(request: NextRequest) {
       const ref = adminDb.collection("accessRequests").doc(email);
       const snap = await ref.get();
       if (!snap.exists || snap.data()?.status !== "pending") throw new Error("La solicitud ya no está pendiente.");
-      const invitation = await createInvitation(email, String(body.role || "operator"), ADMIN_EMAIL);
+      const invitation = await createInvitation(email, String(body.role || "operator"), admin.uid);
       await ref.update({ status: "approved", reviewedAt: FieldValue.serverTimestamp(), reviewedBy: ADMIN_EMAIL });
       return NextResponse.json({ ok: true, invitation });
     }
