@@ -153,9 +153,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    await requireAdmin(request);
+    const admin = await requireAdmin(request);
     if (action === "invite") {
-      const result = await createInvitation(String(body.email || ""), String(body.role || "operator"), String(body.createdBy || ADMIN_EMAIL));
+      const result = await createInvitation(String(body.email || ""), String(body.role || "operator"), admin.uid);
       return NextResponse.json({ ok: true, invitation: result });
     }
     if (action === "approve") {
