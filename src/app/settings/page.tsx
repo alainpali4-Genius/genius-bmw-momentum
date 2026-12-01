@@ -55,6 +55,7 @@ export default function SettingsPage() {
   const [inviteRole, setInviteRole] = useState<"manager" | "operator" | "viewer">("operator");
   const [inviting, setInviting] = useState(false);
   const [inviteMessage, setInviteMessage] = useState("");
+  const [invitationLink, setInvitationLink] = useState("");
   const [accessRequests, setAccessRequests] = useState<any[]>([]);
   const [accessInvitations, setAccessInvitations] = useState<any[]>([]);
   const [loadingAccess, setLoadingAccess] = useState(false);
@@ -107,6 +108,7 @@ export default function SettingsPage() {
 
   const submitInvite = async () => {
     setInviteMessage("");
+    setInvitationLink("");
     const email = inviteEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setInviteMessage("Introduce un correo válido."); return; }
     if (email === currentUser?.email?.toLowerCase()) { setInviteMessage("Esta cuenta ya es administradora."); return; }
@@ -120,7 +122,8 @@ export default function SettingsPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo enviar la invitación.");
-      setInviteMessage(`Invitación enviada a ${email}. El enlace caduca en 72 horas.`);
+      setInviteMessage(`Invitación creada para ${email}. Copia y comparte este enlace; caduca en 72 horas y solo se puede utilizar una vez.`);
+      setInvitationLink(result.invitation?.link || "");
       setInviteEmail("");
       await refreshAccessData();
     } catch (error: any) { setInviteMessage(error?.message || "No se pudo enviar la invitación."); }
@@ -131,6 +134,7 @@ export default function SettingsPage() {
     if (!currentUser) return;
     setReviewBusy(email);
     setInviteMessage("");
+    setInvitationLink("");
     try {
       const token = await currentUser.getIdToken();
       const response = await fetch("/api/access", {
@@ -139,7 +143,8 @@ export default function SettingsPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo tramitar la solicitud.");
-      setInviteMessage(action === "approve" ? `Solicitud aprobada. Se ha enviado una invitación a ${email}.` : `Solicitud de ${email} rechazada.`);
+      setInviteMessage(action === "approve" ? `Solicitud aprobada. Copia y comparte este enlace con ${email}; caduca en 72 horas.` : `Solicitud de ${email} rechazada.`);
+      setInvitationLink(result.invitation?.link || "");
       await refreshAccessData();
     } catch (error: any) { setInviteMessage(error?.message || "No se pudo tramitar la solicitud."); }
     finally { setReviewBusy(""); }
@@ -249,7 +254,7 @@ export default function SettingsPage() {
                   <div><label className="mb-1 block text-xs font-semibold text-slate-600">Rol</label><select value={inviteRole} onChange={e=>setInviteRole(e.target.value as any)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm"><option value="manager">Responsable</option><option value="operator">Operador</option><option value="viewer">Solo lectura</option></select></div>
                 </div>
                 <Button disabled={inviting || !inviteEmail.trim() || currentUser?.email?.toLowerCase() !== "a.henares@momentummotor.es"} onClick={submitInvite} className="bg-[#0066b3] text-white hover:bg-[#00549a]">{inviting?"Enviando invitación…":"Enviar invitación por correo"}</Button>
-                {inviteMessage && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{inviteMessage}</p>}
+                {inviteMessage && <div role="status" className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-700"><p>{inviteMessage}</p>{invitationLink && <div className="flex flex-col gap-2 sm:flex-row"><input readOnly value={invitationLink} className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"/><Button type="button" size="sm" onClick={async()=>{try{await navigator.clipboard.writeText(invitationLink);setInviteMessage("Enlace copiado. Ya puedes compartirlo con el usuario.");}catch{setInviteMessage("No se ha podido copiar automáticamente. Selecciona y copia el enlace manualmente.");}}}>Copiar enlace</Button></div>}</div>}
                 <div className="border-t border-slate-100 pt-4">
                   <div className="mb-3 flex items-center justify-between gap-3"><div><h4 className="text-sm font-semibold text-slate-800">Solicitudes de acceso</h4><p className="text-xs text-slate-500">Las solicitudes aprobadas reciben automáticamente una invitación personal.</p></div><Button variant="outline" size="sm" onClick={refreshAccessData} disabled={loadingAccess}>{loadingAccess?"Actualizando…":"Actualizar"}</Button></div>
                   {loadingAccess ? <p className="text-sm text-slate-500">Cargando solicitudes…</p> : accessRequests.filter(item=>item.status==="pending").length ? <div className="space-y-3">{accessRequests.filter(item=>item.status==="pending").map((item:any)=><div key={item.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold text-slate-900">{item.name}</p><p className="text-xs text-slate-500">{item.email} · {item.department}</p></div><Badge variant="outline">Pendiente</Badge></div><p className="mt-2 text-sm text-slate-600">{item.reason}</p><div className="mt-3 flex gap-2"><Button size="sm" disabled={!!reviewBusy} onClick={()=>reviewRequest(item.email,"approve")} className="bg-[#0066b3] text-white hover:bg-[#00549a]">{reviewBusy===item.email?"Procesando…":"Aprobar y enviar invitación"}</Button><Button size="sm" variant="outline" disabled={!!reviewBusy} onClick={()=>reviewRequest(item.email,"reject")}>Rechazar</Button></div></div>)}</div> : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">No hay solicitudes pendientes.</p>}
