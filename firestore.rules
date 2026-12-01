@@ -40,40 +40,46 @@ service cloud.firestore {
           && isActiveMember(resource.data.tenantId));
     }
 
-    // The existing Momentum administrator retains access to legacy records
-    // during migration. New users must have an active profile and every
-    // operational document must carry the matching tenantId.
+    // Operational data is isolated by tenant. Access requests and invitations
+    // are handled only by trusted server endpoints using Firebase Admin.
     match /{collectionName}/{documentId} {
       allow read: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
+        && collectionName != "accessRequests"
         && canReadTenantDocument();
 
       allow create: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
+        && collectionName != "accessRequests"
         && canCreateTenantDocument();
 
       allow update: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
+        && collectionName != "accessRequests"
         && canUpdateTenantDocument();
 
       allow delete: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
+        && collectionName != "accessRequests"
         && canReadTenantDocument();
     }
 
     match /users/{userId} {
       allow get: if isLegacyAdmin()
         || (signedIn() && request.auth.uid == userId)
-        || (signedIn()
-          && resource.data.email == request.auth.token.email);
+        || (signedIn() && resource.data.email == request.auth.token.email);
       allow list: if isLegacyAdmin();
-      // Only the trusted server may create, consume or revoke invitations.
-      allow create, update, delete: if isLegacyAdmin();
-
+      // New profiles are created by the trusted invitation-acceptance API.
+      allow create: if isLegacyAdmin();
+      allow update: if isLegacyAdmin()
+        || (signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["displayName", "photoURL", "lastSeenAt"]));
+      allow delete: if isLegacyAdmin();
     }
 
     match /tenants/{tenantId} {
@@ -82,19 +88,11 @@ service cloud.firestore {
     }
 
     match /invitations/{email} {
-      allow get: if isLegacyAdmin()
-        || (signedIn() && request.auth.token.email == resource.data.email);
-      allow list: if isLegacyAdmin();
-      allow create: if isLegacyAdmin()
-        && request.resource.data.email == email
-        && request.resource.data.status == "pending";
-      allow update: if isLegacyAdmin()
-        || (signedIn()
-          && request.auth.token.email == resource.data.email
-          && resource.data.status == "pending"
-          && request.resource.data.status == "accepted"
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "acceptedAt", "acceptedBy"]));
-      allow delete: if isLegacyAdmin();
+      allow get, list, create, update, delete: if isLegacyAdmin();
+    }
+
+    match /accessRequests/{email} {
+      allow get, list, create, update, delete: if false;
     }
   }
 }
