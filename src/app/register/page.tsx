@@ -3,13 +3,12 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createUserWithEmailAndPassword, signOut, updateProfile } from "firebase/auth";
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
-import { useAuth, useFirestore } from "@/firebase";
+import { useAuth } from "@/firebase";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 
 export default function RegisterPage() {
   const auth = useAuth();
-  const db = useFirestore();
+  const [token, setToken] = useState("");
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -19,6 +18,12 @@ export default function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setEmail(params.get("email") || "");
+    setToken(params.get("token") || "");
+  }, []);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -30,38 +35,24 @@ export default function RegisterPage() {
     setBusy(true);
     let createdUser = false;
     try {
+      if (!token) throw new Error("Falta el enlace personal de invitación. Solicita al administrador que te envíe uno nuevo.");
+      const verification = await fetch("/api/access", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify", email: normalizedEmail, token }),
+      });
+      const verificationResult = await verification.json();
+      if (!verification.ok) throw new Error(verificationResult.error || "La invitación no es válida.");
       const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       createdUser = true;
-      const invitationRef = doc(db, "invitations", normalizedEmail);
-      const invitationSnapshot = await getDoc(invitationRef);
-      if (!invitationSnapshot.exists()) {
-        await credential.user.delete();
-        await signOut(auth);
-        createdUser = false;
-        throw new Error("No existe una invitación pendiente para este correo. Solicita acceso al administrador de tu concesionario.");
-      }
-      const invitation = invitationSnapshot.data();
-      if (invitation.email !== normalizedEmail || invitation.status !== "pending" || !invitation.tenantId) {
-        await credential.user.delete();
-        await signOut(auth);
-        createdUser = false;
-        throw new Error("La invitación no es válida o ya ha sido utilizada. Contacta con el administrador.");
-      }
       await updateProfile(credential.user, { displayName: name.trim() });
-      await setDoc(doc(db, "users", credential.user.uid), {
-        email: normalizedEmail,
-        displayName: name.trim(),
-        role: invitation.role || "operator",
-        tenantId: invitation.tenantId,
-        active: true,
-        createdAt: serverTimestamp(),
-        lastSeenAt: serverTimestamp(),
+      const idToken = await credential.user.getIdToken();
+      const acceptance = await fetch("/api/access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ action: "accept", email: normalizedEmail, token, name: name.trim() }),
       });
-      await updateDoc(invitationRef, {
-        status: "accepted",
-        acceptedAt: serverTimestamp(),
-        acceptedBy: credential.user.uid,
-      });
+      const acceptanceResult = await acceptance.json();
+      if (!acceptance.ok) throw new Error(acceptanceResult.error || "No se ha podido activar la invitación.");
       setSuccess("Cuenta creada. Abriendo tu espacio de trabajo…");
       router.replace("/");
     } catch (e: any) {
@@ -70,7 +61,7 @@ export default function RegisterPage() {
         try { await signOut(auth); } catch {}
       }
       const code = String(e?.code || "");
-      setError(e?.message?.startsWith("No existe") || e?.message?.startsWith("La invitación") ? e.message :
+      setError(e?.message?.startsWith("Falta") || e?.message?.startsWith("La invitación") || e?.message?.startsWith("No se ha") ? e.message :
         code === "auth/email-already-in-use" ? "Ya existe una cuenta con este correo. Inicia sesión o solicita ayuda al administrador." :
         code === "auth/invalid-email" ? "El correo electrónico no tiene un formato válido." :
         code === "auth/weak-password" ? "La contraseña es demasiado débil." :
@@ -86,7 +77,7 @@ export default function RegisterPage() {
         <p className="mt-2 text-sm leading-6 text-slate-500">Crea tu cuenta con el correo al que se ha enviado la invitación de tu concesionario.</p>
         <form onSubmit={submit} className="mt-7 space-y-4">
           <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Nombre completo</label><input required value={name} onChange={e=>setName(e.target.value)} autoComplete="name" className="w-full rounded-lg border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-600"/></div>
-          <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Correo de invitación</label><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" className="w-full rounded-lg border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-600"/></div>
+          <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Correo de invitación</label><input required type="email" value={email} readOnly={!!token} onChange={e=>setEmail(e.target.value)} autoComplete="email" className="w-full rounded-lg border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-600"/></div>
           <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Contraseña (mínimo 8 caracteres)</label><div className="relative"><input required minLength={8} type={showPassword?"text":"password"} value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" className="w-full rounded-lg border border-slate-200 px-3 py-3 pr-11 text-sm outline-none focus:border-blue-600"/><button type="button" onClick={()=>setShowPassword(v=>!v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-2 text-slate-400" aria-label="Mostrar u ocultar contraseña">{showPassword?<EyeOff className="h-4 w-4"/>:<Eye className="h-4 w-4"/>}</button></div></div>
           <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Repetir contraseña</label><input required minLength={8} type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} autoComplete="new-password" className="w-full rounded-lg border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-600"/></div>
           {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
