@@ -78,7 +78,7 @@ service cloud.firestore {
         && collectionName != "tenants"
         && collectionName != "invitations"
         && collectionName != "accessRequests"
-        && canReadTenantDocument();
+        && canDeleteTenantDocument();
     }
 
     match /users/{userId} {
