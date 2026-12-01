@@ -107,7 +107,7 @@ export default function LoginPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se ha podido enviar la solicitud.");
-      setNotice("Solicitud enviada. El administrador revisará tus datos y recibirás un correo cuando se tramite.");
+      setNotice(result.emailSent === false ? "Solicitud registrada. La notificación por correo está pendiente de configuración; el administrador podrá verla en el panel de accesos." : "Solicitud enviada. El administrador revisará tus datos y recibirás un correo cuando se tramite.");
       setRequestName(""); setRequestDepartment(""); setRequestReason("");
     } catch (e: any) { setError(e?.message || "No se ha podido enviar la solicitud."); }
     finally { setBusy(false); }
