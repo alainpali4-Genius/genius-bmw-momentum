@@ -107,7 +107,7 @@ export default function SettingsPage() {
   const submitInvite = async () => {
     setInviteMessage("");
     const email = inviteEmail.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { setInviteMessage("Introduce un correo válido."); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setInviteMessage("Introduce un correo válido."); return; }
     if (email === currentUser?.email?.toLowerCase()) { setInviteMessage("Esta cuenta ya es administradora."); return; }
     if (!currentUser) { setInviteMessage("No hay una sesión de administrador válida."); return; }
     setInviting(true);
