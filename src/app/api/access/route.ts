@@ -4,6 +4,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 const ADMIN_EMAIL = "a.henares@momentummotor.es";
 const TENANT_ID = "momentum-navarra";
 const ROLES = ["manager", "operator", "viewer"] as const;
@@ -105,15 +106,17 @@ export async function POST(request: NextRequest) {
       if (!reason || reason.length > 500) throw new Error("Explica brevemente por qué necesitas acceso.");
       const ref = getAdminDb().collection("accessRequests").doc(email);
       const rateRef = getAdminDb().collection("emailRateLimits").doc(hashToken(email));
-      const allowed = await getAdminDb().runTransaction(async tx => {
-        const [old, rate] = await Promise.all([tx.get(ref), tx.get(rateRef)]);
-        if (old.exists && old.data()?.status === "pending") throw new Error("Ya existe una solicitud pendiente para este correo.");
-        const lastRequest = rate.data()?.lastAccessRequestAt as Timestamp | undefined;
-        if (lastRequest && Date.now() - lastRequest.toMillis() < 5 * 60_000) return false;
-        tx.set(rateRef, { lastAccessRequestAt: Timestamp.now() }, { merge: true });
-        return true;
-      });
-      if (!allowed) return NextResponse.json({ ok: true, emailSent: false });
+      // Keep public access requests on simple REST reads/writes. A Firestore
+      // transaction here caused requests to remain open until Vercel's 300s timeout.
+      const [old, rate] = await Promise.all([ref.get(), rateRef.get()]);
+      if (old.exists && old.data()?.status === "pending") {
+        throw new Error("Ya existe una solicitud pendiente para este correo.");
+      }
+      const lastRequest = rate.data()?.lastAccessRequestAt as Timestamp | undefined;
+      if (lastRequest && Date.now() - lastRequest.toMillis() < 5 * 60_000) {
+        return NextResponse.json({ ok: true, emailSent: false });
+      }
+      await rateRef.set({ lastAccessRequestAt: Timestamp.now() }, { merge: true });
       await ref.set({ name, email, department, reason, status: "pending", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       return NextResponse.json({ ok: true, emailSent: false, notification: "panel" });
     }
