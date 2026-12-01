@@ -42,6 +42,7 @@ export default function SettingsPage() {
   const db = useFirestore();
   const auth = useAuth();
   const currentUser = auth.currentUser;
+  const isAdmin = currentUser?.email?.trim().toLowerCase() === "a.henares@momentummotor.es";
   const { toast } = useToast();
   const [active, setActive] = useState<Section>("general");
   const [exporting, setExporting] = useState(false);
@@ -58,7 +59,7 @@ export default function SettingsPage() {
   const [accessInvitations, setAccessInvitations] = useState<any[]>([]);
   const [loadingAccess, setLoadingAccess] = useState(false);
   const [reviewBusy, setReviewBusy] = useState("");
-  const usersQuery = useMemo(() => collection(db, "users"), [db]);
+  const usersQuery = useMemo(() => isAdmin ? collection(db, "users") : null, [db, isAdmin]);
   const { data: userProfiles } = useCollection(usersQuery);
 
   const vehiclesQuery = useMemo(() => collection(db, "vehiculos"), [db]);
@@ -85,7 +86,7 @@ export default function SettingsPage() {
   ];
 
   const refreshAccessData = async () => {
-    if (!currentUser) return;
+    if (!currentUser || !isAdmin) return;
     setLoadingAccess(true);
     try {
       const token = await currentUser.getIdToken();
@@ -101,7 +102,7 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    if (active === "users") void refreshAccessData();
+    if (active === "users" && isAdmin) void refreshAccessData();
   }, [active, currentUser]);
 
   const submitInvite = async () => {
@@ -241,7 +242,7 @@ export default function SettingsPage() {
                 {passwordMessage && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{passwordMessage}</p>}
                 <Button disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword} onClick={async()=>{setPasswordMessage("");if(newPassword.length<8){setPasswordMessage("La nueva contraseña debe tener al menos 8 caracteres.");return;}if(newPassword!==confirmPassword){setPasswordMessage("Las nuevas contraseñas no coinciden.");return;}if(!currentUser?.email){setPasswordMessage("No hay una sesión válida.");return;}setSavingPassword(true);try{const credential=EmailAuthProvider.credential(currentUser.email,currentPassword);await reauthenticateWithCredential(currentUser,credential);await updatePassword(currentUser,newPassword);setCurrentPassword("");setNewPassword("");setConfirmPassword("");setPasswordMessage("Contraseña actualizada correctamente.");}catch(e:any){setPasswordMessage(e?.code==="auth/wrong-password"||e?.code==="auth/invalid-credential"?"La contraseña actual no es correcta.":e?.code==="auth/requires-recent-login"?"La sesión ha caducado. Cierra sesión y vuelve a entrar antes de cambiar la contraseña.":"No se ha podido actualizar la contraseña. Inténtalo de nuevo.");}finally{setSavingPassword(false);}}} className="bg-[#0066b3] text-white hover:bg-[#00549a]">{savingPassword?"Actualizando…":"Actualizar contraseña"}</Button>
               </CardContent></Card>
-              <Card className="rounded-2xl border-slate-200 bg-white shadow-sm"><CardContent className="space-y-4 p-5">
+              <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">{isAdmin ? (\n<CardContent className="space-y-4 p-5">
                 <div><h3 className="font-semibold text-slate-900">Invitar a Momentum Navarra</h3><p className="mt-1 text-sm leading-6 text-slate-500">La invitación se vincula a un correo concreto. El usuario deberá activar su cuenta desde /register.</p></div>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_170px]">
                   <div><label className="mb-1 block text-xs font-semibold text-slate-600">Correo electrónico</label><input type="email" value={inviteEmail} onChange={e=>setInviteEmail(e.target.value)} placeholder="usuario@concesionario.es" className="w-full rounded-lg border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-600"/></div>
@@ -255,7 +256,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="border-t border-slate-100 pt-4"><h4 className="mb-2 text-sm font-semibold text-slate-800">Últimas invitaciones</h4>{accessInvitations.length ? <div className="space-y-2">{accessInvitations.slice(0,8).map((item:any)=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><div><p className="text-sm font-medium text-slate-800">{item.email}</p><p className="text-xs text-slate-500">{item.expiresAt ? `Caduca: ${new Date(item.expiresAt).toLocaleString("es-ES")}` : "Invitación anterior"}</p></div><Badge variant="outline">{item.status}</Badge></div>)}</div>:<p className="text-xs text-slate-500">Todavía no hay invitaciones.</p>}</div>
 <div className="border-t border-slate-100 pt-4"><h4 className="mb-2 text-sm font-semibold text-slate-800">Cuentas activas</h4>{(userProfiles||[]).length ? <div className="space-y-2">{(userProfiles||[]).map((profile:any)=><div key={profile.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><div><p className="text-sm font-medium text-slate-800">{profile.displayName||profile.email}</p><p className="text-xs text-slate-500">{profile.email}</p></div><Badge variant="outline">{profile.role||"usuario"}</Badge></div>)}</div>:<p className="text-xs text-slate-500">Todavía no hay perfiles adicionales registrados.</p>}</div>
-              </CardContent></Card>
+              </CardContent></Card>\n) : <Card className="rounded-2xl border-slate-200 bg-white shadow-sm"><CardContent className="p-5 text-sm text-slate-600">La gestión de solicitudes e invitaciones está reservada al administrador de Genius BMW Momentum.</CardContent></Card>}
             </>}
 
             {active === "security" && <>
