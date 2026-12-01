@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, FormEvent } from "react";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
 import { useAuth } from "@/firebase";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, ImagePlus, Video, X, Settings2, Loader2 } from "lucide-react";
@@ -85,17 +85,14 @@ export default function LoginPage() {
   const handleForgot = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setError(""); setNotice(""); setBusy(true);
     try {
-      const response = await fetch("/api/access", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "password-reset", email: email.trim().toLowerCase() }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "No se ha podido tramitar la recuperación.");
-      setNotice("Si existe una cuenta asociada a ese correo, recibirás un enlace para restablecer la contraseña.");
+      const normalizedEmail = email.trim().toLowerCase();
+      await sendPasswordResetEmail(auth, normalizedEmail);
+      setNotice("Si existe una cuenta asociada a ese correo, Firebase enviará un enlace para restablecer la contraseña.");
     } catch (e: any) {
       const code = String(e?.code || "");
       setError(code === "auth/invalid-email" ? "Introduce un correo electrónico válido." :
         code === "auth/too-many-requests" ? "Se han realizado demasiadas solicitudes. Espera unos minutos." :
+        code === "auth/user-not-found" ? "Si existe una cuenta asociada a ese correo, recibirás un enlace de recuperación." :
         "No se ha podido tramitar la recuperación. Comprueba el correo y vuelve a intentarlo.");
     } finally { setBusy(false); }
   };
@@ -109,7 +106,7 @@ export default function LoginPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se ha podido enviar la solicitud.");
-      setNotice(result.emailSent === false ? "Solicitud registrada. La notificación por correo está pendiente de configuración; el administrador podrá verla en el panel de accesos." : "Solicitud enviada. El administrador revisará tus datos y recibirás un correo cuando se tramite.");
+      setNotice("Solicitud registrada correctamente. El administrador podrá revisarla desde el panel de usuarios y accesos.");
       setRequestName(""); setRequestDepartment(""); setRequestReason("");
     } catch (e: any) { setError(e?.message || "No se ha podido enviar la solicitud."); }
     finally { setBusy(false); }
