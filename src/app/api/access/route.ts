@@ -98,6 +98,15 @@ export async function POST(request: NextRequest) {
     if (action === "password-reset") {
       const email = String(body.email || "").trim().toLowerCase();
       if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error("Introduce un correo válido.");
+      const throttleRef = adminDb.collection("emailRateLimits").doc(hashToken(email));
+      const maySend = await adminDb.runTransaction(async tx => {
+        const throttle = await tx.get(throttleRef);
+        const lastSentAt = throttle.data()?.lastPasswordResetAt as Timestamp | undefined;
+        if (lastSentAt && Date.now() - lastSentAt.toMillis() < 60_000) return false;
+        tx.set(throttleRef, { lastPasswordResetAt: Timestamp.now() }, { merge: true });
+        return true;
+      });
+      if (!maySend) return NextResponse.json({ ok: true });
       const user = await adminAuth.getUserByEmail(email).catch(error => {
         if (error?.code === "auth/user-not-found") return null;
         throw error;
