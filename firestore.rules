@@ -27,17 +27,30 @@ service cloud.firestore {
           && isActiveMember(resource.data.tenantId));
     }
 
+    function canWriteTenantDocument(tenantId) {
+      return isLegacyAdmin()
+        || (isActiveMember(tenantId)
+          && userProfile().role in ["manager", "operator"]);
+    }
+
+    function canDeleteTenantDocument() {
+      return isLegacyAdmin()
+        || (resource.data.tenantId is string
+          && isActiveMember(resource.data.tenantId)
+          && userProfile().role == "manager");
+    }
+
     function canCreateTenantDocument() {
       return isLegacyAdmin()
         || (request.resource.data.tenantId is string
-          && isActiveMember(request.resource.data.tenantId));
+          && canWriteTenantDocument(request.resource.data.tenantId));
     }
 
     function canUpdateTenantDocument() {
       return isLegacyAdmin()
         || (resource.data.tenantId is string
           && request.resource.data.tenantId == resource.data.tenantId
-          && isActiveMember(resource.data.tenantId));
+          && canWriteTenantDocument(resource.data.tenantId));
     }
 
     // Operational data is isolated by tenant. Access requests and invitations
