@@ -109,7 +109,30 @@ service cloud.firestore {
     }
 
     match /accessRequests/{email} {
-      allow get, list, create, update, delete: if false;
+      // Public users may submit one strictly validated request per email.
+      // Reading, editing and deleting requests remains server/admin-only.
+      allow create: if request.resource.data.keys().hasOnly([
+          "name", "email", "department", "reason", "status", "createdAt", "updatedAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "name", "email", "department", "reason", "status", "createdAt", "updatedAt"
+        ])
+        && request.resource.data.email == email
+        && request.resource.data.email is string
+        && request.resource.data.email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.department is string
+        && request.resource.data.department.size() > 0
+        && request.resource.data.department.size() <= 100
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.status == "pending"
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow get, list, update, delete: if false;
     }
 
     match /emailRateLimits/{emailHash} {
