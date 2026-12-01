@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, FormEvent } from "react";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { signInWithEmailAndPassword, sendPasswordResetEmail } from "firebase/auth";
 import { useAuth } from "@/firebase";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, ImagePlus, Video, X, Settings2, Loader2 } from "lucide-react";
@@ -23,6 +23,11 @@ export default function LoginPage() {
   const [editingMedia, setEditingMedia] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [view, setView] = useState<"login" | "forgot" | "request">("login");
+  const [notice, setNotice] = useState("");
+  const [requestName, setRequestName] = useState("");
+  const [requestDepartment, setRequestDepartment] = useState("");
+  const [requestReason, setRequestReason] = useState("");
 
   useEffect(() => {
     try {
@@ -77,6 +82,37 @@ export default function LoginPage() {
     } finally { setBusy(false); }
   };
 
+  const handleForgot = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setError(""); setNotice(""); setBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase(), {
+        url: `${window.location.origin}/login`,
+        handleCodeInApp: false,
+      });
+      setNotice("Si existe una cuenta asociada a ese correo, recibirás un enlace para restablecer la contraseña.");
+    } catch (e: any) {
+      const code = String(e?.code || "");
+      setError(code === "auth/invalid-email" ? "Introduce un correo electrónico válido." :
+        code === "auth/too-many-requests" ? "Se han realizado demasiadas solicitudes. Espera unos minutos." :
+        "No se ha podido tramitar la recuperación. Comprueba el correo y vuelve a intentarlo.");
+    } finally { setBusy(false); }
+  };
+
+  const handleAccessRequest = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setError(""); setNotice(""); setBusy(true);
+    try {
+      const response = await fetch("/api/access", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "request", name: requestName, email, department: requestDepartment, reason: requestReason }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se ha podido enviar la solicitud.");
+      setNotice("Solicitud enviada. El administrador revisará tus datos y recibirás un correo cuando se tramite.");
+      setRequestName(""); setRequestDepartment(""); setRequestReason("");
+    } catch (e: any) { setError(e?.message || "No se ha podido enviar la solicitud."); }
+    finally { setBusy(false); }
+  };
+
   const saveMedia = () => {
     const next = { type: mediaType, url: mediaUrl.trim() };
     if (!next.url || !/^https?:\/\//i.test(next.url)) { setError("Introduce una dirección web válida para la imagen o el vídeo."); return; }
@@ -124,16 +160,34 @@ export default function LoginPage() {
       <section className="flex min-h-screen items-center justify-center px-6 py-12 sm:px-12 lg:px-16">
         <div className="w-full max-w-md">
           <div className="mb-10 lg:hidden"><div className="mb-5 flex gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#55c5e8]"/><span className="h-2.5 w-2.5 rounded-full bg-[#0877bd]"/><span className="h-2.5 w-2.5 rounded-full bg-[#e51b32]"/></div><p className="text-xs font-semibold uppercase tracking-[0.25em] text-blue-700">Momentum Navarra</p><h1 className="mt-2 text-3xl font-light text-slate-900">BMW Momentum Showroom</h1></div>
-          <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#0066b3]">Acceso</p>
-          <h2 className="mt-3 text-4xl font-light tracking-tight text-slate-900">Inicia sesión</h2>
-          <p className="mt-3 text-sm text-slate-500">Accede a la plataforma de gestión de Momentum Navarra.</p>
-          <form onSubmit={handleSubmit} className="mt-10 space-y-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#0066b3]">Acceso privado</p>
+          <h2 className="mt-3 text-4xl font-light tracking-tight text-slate-900">{view === "login" ? "Inicia sesión" : view === "forgot" ? "Recuperar contraseña" : "Solicitar acceso"}</h2>
+          <p className="mt-3 text-sm text-slate-500">{view === "login" ? "Accede a la plataforma de gestión de Momentum Navarra." : view === "forgot" ? "Te enviaremos un enlace seguro a tu correo electrónico." : "Completa tus datos. La cuenta solo se activará cuando el administrador apruebe la solicitud."}</p>
+          {view === "login" && <form onSubmit={handleSubmit} className="mt-10 space-y-6">
             <div><label htmlFor="email" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-700">Email</label><input id="email" type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="nombre@concesionario.com" className="h-13 w-full rounded-xl border border-slate-200 bg-white px-4 py-4 text-sm text-slate-900 shadow-sm outline-none transition focus:border-[#0066b3] focus:ring-4 focus:ring-blue-50"/></div>
-            <div><label htmlFor="password" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-700">Contraseña</label><div className="relative"><input id="password" type={showPassword?"text":"password"} autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} className="h-13 w-full rounded-xl border border-slate-200 bg-white px-4 py-4 pr-12 text-sm text-slate-900 shadow-sm outline-none transition focus:border-[#0066b3] focus:ring-4 focus:ring-blue-50"/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword?"Ocultar contraseña":"Mostrar contraseña"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700">{showPassword?<EyeOff className="h-4 w-4"/>:<Eye className="h-4 w-4"/>}</button></div></div>
+            <div><div className="mb-2 flex items-center justify-between"><label htmlFor="password" className="block text-xs font-semibold uppercase tracking-wide text-slate-700">Contraseña</label><button type="button" onClick={()=>{setView("forgot");setError("");setNotice("");}} className="text-xs font-medium text-[#0066b3] hover:underline">¿Has olvidado tu contraseña?</button></div><div className="relative"><input id="password" type={showPassword?"text":"password"} autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} className="h-13 w-full rounded-xl border border-slate-200 bg-white px-4 py-4 pr-12 text-sm text-slate-900 shadow-sm outline-none transition focus:border-[#0066b3] focus:ring-4 focus:ring-blue-50"/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword?"Ocultar contraseña":"Mostrar contraseña"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700">{showPassword?<EyeOff className="h-4 w-4"/>:<Eye className="h-4 w-4"/>}</button></div></div>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={rememberEmail} onChange={e=>setRememberEmail(e.target.checked)} className="h-4 w-4 rounded border-slate-300 accent-[#0066b3]"/> Recordar mi correo</label>
             {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <button disabled={busy} type="submit" className="flex h-12 w-full items-center justify-center rounded-xl bg-[#0066b3] text-sm font-semibold text-white shadow-sm transition hover:bg-[#00549a] disabled:cursor-not-allowed disabled:opacity-60">{busy?<><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Accediendo…</>:"Entrar"}</button>
-          </form>
+            <button type="button" onClick={()=>{setView("request");setError("");setNotice("");}} className="w-full text-sm font-semibold text-[#0066b3] hover:underline">Solicitar acceso a Genius BMW Momentum</button>
+          </form>}
+          {view === "forgot" && <form onSubmit={handleForgot} className="mt-10 space-y-5">
+            <div><label htmlFor="reset-email" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-700">Correo electrónico</label><input id="reset-email" type="email" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" className="w-full rounded-xl border border-slate-200 px-4 py-4 text-sm outline-none focus:border-[#0066b3]"/></div>
+            {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+            {notice && <p role="status" className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-3 text-sm text-blue-800">{notice}</p>}
+            <button disabled={busy} className="h-12 w-full rounded-xl bg-[#0066b3] text-sm font-semibold text-white disabled:opacity-60">{busy?"Enviando…":"Enviar enlace de recuperación"}</button>
+            <button type="button" onClick={()=>{setView("login");setError("");setNotice("");}} className="w-full text-sm font-medium text-slate-500 hover:text-slate-800">Volver al inicio de sesión</button>
+          </form>}
+          {view === "request" && <form onSubmit={handleAccessRequest} className="mt-8 space-y-4">
+            <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Nombre y apellidos</label><input required value={requestName} onChange={e=>setRequestName(e.target.value)} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#0066b3]"/></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Correo corporativo</label><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nombre@momentummotor.es" className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#0066b3]"/></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Concesionario o departamento</label><input required value={requestDepartment} onChange={e=>setRequestDepartment(e.target.value)} placeholder="Momentum Navarra / Ventas…" className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#0066b3]"/></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-slate-700">Motivo de la solicitud</label><textarea required maxLength={500} value={requestReason} onChange={e=>setRequestReason(e.target.value)} rows={3} className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#0066b3]"/></div>
+            {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+            {notice && <p role="status" className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-3 text-sm text-blue-800">{notice}</p>}
+            <button disabled={busy} className="h-12 w-full rounded-xl bg-[#0066b3] text-sm font-semibold text-white disabled:opacity-60">{busy?"Enviando…":"Enviar solicitud"}</button>
+            <button type="button" onClick={()=>{setView("login");setError("");setNotice("");}} className="w-full text-sm font-medium text-slate-500 hover:text-slate-800">Volver al inicio de sesión</button>
+          </form>}
           <p className="mt-10 text-center text-xs text-slate-400">Acceso privado · BMW Momentum Navarra</p>
         </div>
       </section>
