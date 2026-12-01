@@ -144,6 +144,7 @@ export default function StockManagement() {
         console.error("No se pudo completar la auditoría manual de entregados:", error);
         deliveryReconciliationStarted.current = false;
       } finally {
+        deliveryReconciliationStarted.current = false;
         setReconcilingDeliveries(false);
         setReconcileRequested(false);
       }
