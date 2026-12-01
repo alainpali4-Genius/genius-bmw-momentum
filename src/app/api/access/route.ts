@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
 
     if (action === "password-reset") {
       const email = String(body.email || "").trim().toLowerCase();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error("Introduce un correo válido.");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Introduce un correo válido.");
       const throttleRef = getAdminDb().collection("emailRateLimits").doc(hashToken(email));
       const maySend = await getAdminDb().runTransaction(async tx => {
         const throttle = await tx.get(throttleRef);
@@ -114,7 +114,7 @@ export async function POST(request: NextRequest) {
       // Always return the same success response for unknown addresses to avoid account enumeration.
       if (!user || user.disabled) return NextResponse.json({ ok: true });
       const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://genius-bmw-momentum.vercel.app";
-      const resetLink = await getAdminAuth().generatePasswordResetLink(email, { url: `${baseUrl.replace(/\\/$/, "")}/login` });
+      const resetLink = await getAdminAuth().generatePasswordResetLink(email, { url: `${baseUrl.replace(/\/$/, "")}/login` });
       await sendEmail(
         email,
         "Restablecer contraseña · Genius BMW Momentum",
