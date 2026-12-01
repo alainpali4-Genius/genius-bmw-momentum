@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, FormEvent } from "react";
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from "firebase/auth";
+import { signInWithEmailAndPassword } from "firebase/auth";
 import { useAuth } from "@/firebase";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, ImagePlus, Video, X, Settings2, Loader2 } from "lucide-react";
@@ -85,10 +85,12 @@ export default function LoginPage() {
   const handleForgot = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setError(""); setNotice(""); setBusy(true);
     try {
-      await sendPasswordResetEmail(auth, email.trim().toLowerCase(), {
-        url: `${window.location.origin}/login`,
-        handleCodeInApp: false,
+      const response = await fetch("/api/access", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "password-reset", email: email.trim().toLowerCase() }),
       });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se ha podido tramitar la recuperación.");
       setNotice("Si existe una cuenta asociada a ese correo, recibirás un enlace para restablecer la contraseña.");
     } catch (e: any) {
       const code = String(e?.code || "");
