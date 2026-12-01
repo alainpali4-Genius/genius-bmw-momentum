@@ -83,7 +83,8 @@ export async function GET(request: NextRequest) {
     ]);
     const serialize = (snap: FirebaseFirestore.QuerySnapshot) => snap.docs.map(doc => {
       const data = doc.data();
-      const { tokenHash, ...safeData } = data;\n      return { id: doc.id, ...safeData, createdAt: data.createdAt?.toDate?.().toISOString() || null, expiresAt: data.expiresAt?.toDate?.().toISOString() || null };
+      const { tokenHash, ...safeData } = data;
+      return { id: doc.id, ...safeData, createdAt: data.createdAt?.toDate?.().toISOString() || null, expiresAt: data.expiresAt?.toDate?.().toISOString() || null };
     });
     return NextResponse.json({ requests: serialize(requestsSnap), invitations: serialize(invitationsSnap), users: serialize(usersSnap) });
   } catch (error) { return errorResponse(error); }
