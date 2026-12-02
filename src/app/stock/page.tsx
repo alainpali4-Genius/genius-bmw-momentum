@@ -27,7 +27,7 @@ import { BMW_COLORS, suggestedMotor, findBmwColorByName } from "@/lib/vehicle-co
      const value = String(raw).trim();
      const iso = parseISO(value);
      if (isValid(iso)) return iso;
-     const local = value.match(/^([0-9]{1,2})[/]([0-9]{1,2})[/]([0-9]{2,4})([ ]+([0-9]{1,2}):([0-9]{2})H?)?$/i);
+     const local = value.match(/^([0-9]{1,2})[/]([0-9]{1,2})[/]([0-9]{2,4})(?:[ ]+([0-9]{1,2}):([0-9]{2})H?)?$/i);
      if (local) {
        const day = Number(local[1]);
        const month = Number(local[2]) - 1;
