@@ -86,6 +86,8 @@ function parseRows(raw:string):Row[] {");
 }
 
 function parseRows(raw:string):Row[] {
+ const moveecarRows=parseMoveecarRows(raw);
+ if(moveecarRows.length)return moveecarRows;
  const lines=raw.split(/\r?\n/).filter(x=>x.trim());
  if(lines.length<2)return [];
  const split=(line:string)=>line.includes("\t")?line.split("\t"):line.split(/\s{2,}/);
