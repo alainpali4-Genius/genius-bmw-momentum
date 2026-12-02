@@ -19,7 +19,7 @@ const suffix7=(value:unknown)=>{const v=normalizeVin(value);return v.length>=7?v
 const validVin=(vin:string)=>vin.length===7 || (vin.length===17 && !/[IOQ]/.test(vin));
 
 function parseMoveecarRows(raw:string):Row[] {
- const text=raw.replace(/\r/g,"").replace(/\u00a0/g," ").replace(/<\\/(p|div|tr|li|h[1-6])>/gi,"\\n").replace(/<br\\s*\\/?>/gi,"\\n").replace(/<[^>]+>/g," ");
+ const text=raw.replace(/\r/g,"").replace(/\u00a0/g," ").replace(/<\/(p|div|tr|li|h[1-6])>/gi,"\n").replace(/<br\s*\/?>/gi,"\n").replace(/<[^>]+>/g," ");
  if(!/Número\s+de\s+Vin\s*:/i.test(text))return [];
  const readGlobal=(pattern:RegExp)=>(text.match(pattern)?.[1]||"").trim();
  const numeroMensaje=readGlobal(/Número de mensaje\s*:\s*([^\n\r]+)/i) || (text.match(/TP-\d{8}-\d+/i)?.[0]||"");
