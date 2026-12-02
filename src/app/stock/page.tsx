@@ -27,7 +27,7 @@ import { BMW_COLORS, suggestedMotor, findBmwColorByName } from "@/lib/vehicle-co
      const value = String(raw).trim();
      const iso = parseISO(value);
      if (isValid(iso)) return iso;
-     const local = value.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{2,4})(?:\\s+(\\d{1,2}):(\\d{2})H?)?$/i);
+     const local = value.match(/^([0-9]{1,2})[/]([0-9]{1,2})[/]([0-9]{2,4})([ ]+([0-9]{1,2}):([0-9]{2})H?)?$/i);
      if (local) {
        const day = Number(local[1]);
        const month = Number(local[2]) - 1;
@@ -493,7 +493,7 @@ export default function StockManagement() {
                 sortedFiltered.map(car=>{
                   const color=getVehicleColor(car);
                   const parsed=car.fechaEntrada?parseISO(car.fechaEntrada):null;
-                  const days=parsed&&isValid(parsed)?Math.max(0,differenceInDays(new Date(),parsed)):null;
+                  const days=parsed?Math.max(0,differenceInDays(new Date(),parsed)):null;
                   return <tr key={car.id} onClick={()=>router.push(`/showroom?s=${encodeURIComponent(car.vin7||car.vin||"")}&returnTo=%2Fstock`)} className="cursor-pointer transition-colors hover:bg-slate-50/80">
                     <td className="px-5 py-4"><div className="text-sm font-semibold text-slate-800">{car.modelo||'Modelo sin definir'}</div><div className="mt-1 font-mono text-[10px] text-slate-400">{car.vin7||car.vin||'Sin bastidor'}{car.matricula? ` · ${car.matricula}`:''}</div></td>
                     <td className="px-4 py-4 text-sm text-slate-600">{(car.motor && car.motor.trim() !== "—" ? car.motor : suggestedMotor(car.modelo||""))||'—'}</td>
