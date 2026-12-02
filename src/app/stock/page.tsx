@@ -13,7 +13,34 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getVehicleColor } from "../showroom/page";
 import { BMW_COLORS, suggestedMotor, findBmwColorByName } from "@/lib/vehicle-constants";
 
-type FilterType = 'all' | 'terraza' | 'entreplanta' | 'entrega' | 'exposicion' | 'demo' | 'destino-stockexpo' | 'destino-demo' | 'destino-renting' | 'destino-clientes' | 'entregados' | 'cedidos' | 'stocklocator' | 'todos' | 'destino-stockexpo-expuestos' | 'destino-stockexpo-disponibles';
+// La fecha de recepción del correo es la referencia real de antigüedad del vehículo.
+ // Admite ISO (yyyy-MM-dd) y el formato de correo dd/MM/yy HH:mmH.
+ const getVehicleReceptionDate = (vehicle: any): Date | null => {
+   const candidates = [vehicle?.fechaRecepcionCorreo, vehicle?.fechaEntrada];
+   for (const raw of candidates) {
+     if (!raw) continue;
+     if (raw instanceof Date && isValid(raw)) return raw;
+     if (typeof raw === "object" && typeof raw.toDate === "function") {
+       const converted = raw.toDate();
+       if (isValid(converted)) return converted;
+     }
+     const value = String(raw).trim();
+     const iso = parseISO(value);
+     if (isValid(iso)) return iso;
+     const local = value.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{2,4})(?:\\s+(\\d{1,2}):(\\d{2})H?)?$/i);
+     if (local) {
+       const day = Number(local[1]);
+       const month = Number(local[2]) - 1;
+       const yearNumber = Number(local[3]);
+       const year = yearNumber < 100 ? 2000 + yearNumber : yearNumber;
+       const parsed = new Date(year, month, day, Number(local[4] || 0), Number(local[5] || 0));
+       if (parsed.getFullYear() === year && parsed.getMonth() === month && parsed.getDate() === day) return parsed;
+     }
+   }
+   return null;
+ };
+
+ type FilterType = 'all' | 'terraza' | 'entreplanta' | 'entrega' | 'exposicion' | 'demo' | 'destino-stockexpo' | 'destino-demo' | 'destino-renting' | 'destino-clientes' | 'entregados' | 'cedidos' | 'stocklocator' | 'todos' | 'destino-stockexpo-expuestos' | 'destino-stockexpo-disponibles';
 
 export default function StockManagement() {
   const db = useFirestore();
@@ -380,7 +407,7 @@ export default function StockManagement() {
         case 'logistic': return String(isCededVehicle(car) ? (isStockLocatorVehicle(car) ? 'Cedido · Stock Locator' : 'Cedido') : getLogisticCategory(car));
         case 'location': return String(car.ubicacion || '');
         case 'client': return String(car.entidadRenting || car.clienteLogistica || car.destinoLogistico || car.propietario || '');
-        case 'days': { const parsed = car.fechaEntrada ? parseISO(car.fechaEntrada) : null; return parsed && isValid(parsed) ? Math.max(0, differenceInDays(new Date(), parsed)) : -1; }
+        case 'days': { const parsed = getVehicleReceptionDate(car); return parsed ? Math.max(0, differenceInDays(new Date(), parsed)) : -1; }
       }
     };
     return [...filtered].sort((a,b) => {
