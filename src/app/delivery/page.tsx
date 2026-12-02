@@ -518,7 +518,7 @@ export default function DeliveryManagement() {
         returnedVehicleId = returnedRef.id;
         const now = new Date().toISOString();
         batch.set(returnedRef, {
-          marca: /\\bmini\\b/i.test(returnedModel) ? "MINI" : "BMW",
+          marca: /\bmini\b/i.test(returnedModel) ? "MINI" : "BMW",
           modelo: returnedModel,
           vin: returnedVin.length === 17 ? returnedVin : "",
           vin7: returnedVin.length === 7 ? returnedVin : returnedVin.length === 17 ? returnedVin.slice(-7) : "",
