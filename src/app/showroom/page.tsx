@@ -168,7 +168,7 @@ function ShowroomContent() {
     if (searchParams.get('add') === 'true') setIsAddingNew(true);
     const searchStr = searchParams.get('s');
     if (searchStr && vehiculos.length > 0) {
-      const found = vehiculos.find(v => v.vin7 === searchStr || v.vin === searchStr);
+      const found = vehiculos.find(v => v.vin7 === searchStr || v.vin === searchStr || v.id === searchStr);
       if (found) setSelectedVehicleId(found.id);
     }
   }, [searchParams, vehiculos.length]);
