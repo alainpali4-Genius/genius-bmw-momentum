@@ -3,7 +3,7 @@
 import * as React from "react"
 import {
   LayoutDashboard, Grid3X3, Car, CalendarDays, ScanLine, ClipboardPaste,
-  History, Settings, ShieldAlert, LogOut, X, ClipboardCheck
+  History, Settings, ShieldAlert, LogOut, X, ClipboardCheck, PanelLeftClose, PanelLeftOpen
 } from "lucide-react"
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarHeader,
@@ -37,7 +37,7 @@ export function AppSidebar() {
   const auth = useAuth()
   const router = useRouter()
   const handleSignOut = async () => { await signOut(auth); router.replace("/login"); }
-  const { isMobile, setOpenMobile, state } = useSidebar()
+  const { isMobile, setOpenMobile, state, toggleSidebar } = useSidebar()
   const handleLinkClick = () => { if (isMobile) setOpenMobile(false) }
 
   const renderItems = (items: any[]) => items.map((item) => {
@@ -60,8 +60,8 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon" className="border-r border-slate-200 bg-white text-slate-800">
-      <SidebarHeader className="h-[116px] justify-center border-b border-slate-100 px-5">
-        <div className="flex items-center justify-between gap-2">
+      <SidebarHeader className={cn("h-[116px] justify-center border-b border-slate-100", state === "collapsed" ? "px-1" : "px-5")}>
+        <div className={cn("flex items-center gap-2", state === "collapsed" ? "flex-col justify-center" : "justify-between")}>
           {state === "expanded" ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
@@ -75,7 +75,15 @@ export function AppSidebar() {
               <span className="pl-[34px] text-[9px] font-medium uppercase tracking-[0.25em] text-slate-400">GENIUS SHOWROOM</span>
             </div>
           ) : (
-            <div className="flex gap-1"><span className="h-2 w-2 rounded-full bg-[#55c5e8]" /><span className="h-2 w-2 rounded-full bg-[#0877bd]" /><span className="h-2 w-2 rounded-full bg-[#e51b32]" /></div>
+            <div className="flex gap-1" aria-label="Momentum"><span className="h-2 w-2 rounded-full bg-[#55c5e8]" /><span className="h-2 w-2 rounded-full bg-[#0877bd]" /><span className="h-2 w-2 rounded-full bg-[#e51b32]" /></div>
+          )}
+          {!isMobile && (
+            <Button type="button" variant="ghost" size="icon" onClick={toggleSidebar}
+              title={state === "expanded" ? "Plegar menú" : "Expandir menú"}
+              aria-label={state === "expanded" ? "Plegar menú" : "Expandir menú"}
+              className="h-8 w-8 shrink-0 text-slate-500 hover:bg-slate-100 hover:text-[#003399]">
+              {state === "expanded" ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+            </Button>
           )}
           {isMobile && <Button variant="ghost" size="icon" onClick={() => setOpenMobile(false)} className="ml-auto text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></Button>}
         </div>
