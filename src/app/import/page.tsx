@@ -61,30 +61,6 @@ function parseMoveecarRows(raw:string):Row[] {
  }).filter(row=>row.vin && row.modelo);
 }
 
-function parseRows(raw:string):Row[] {");
-   const value=block.match(new RegExp(escaped+"\\\\s*:\\\\s*([^\\\\n\\\\r]*)(?=\\\\n|$)","i"))?.[1]||"";
-   return value.trim();
-  };
-  return {
-   transporte:"",
-   fecha,
-   llegada:"",
-   vin,
-   matricula:read("Número de matrícula"),
-   comision:"",
-   vendedor:"",
-   cliente:"",
-   modelo:read("Modelo"),
-   color:"",
-   tipoMovimiento,
-   numeroMensaje,
-   direccionEntrega,
-   direccionRecogida:read("Dirección de recogida"),
-   origenNotificacion:"Moveecar",
-  };
- }).filter(row=>row.vin && row.modelo);
-}
-
 function parseRows(raw:string):Row[] {
  const moveecarRows=parseMoveecarRows(raw);
  if(moveecarRows.length)return moveecarRows;
