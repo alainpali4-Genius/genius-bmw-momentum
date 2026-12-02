@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Plus, Loader2, Car, MapPin, ArrowUpRight, Building2, User, LayoutGrid, MoreHorizontal, Trash2 } from "lucide-react";
+import { Search, Plus, Loader2, Car, MapPin, ArrowUpRight, Building2, User, LayoutGrid, MoreHorizontal, Trash2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFirestore, useCollection } from "@/firebase";
-import { collection, query, writeBatch, doc, deleteDoc, getDocs } from "firebase/firestore";
+import { collection, query, writeBatch, doc, deleteDoc, getDocs, updateDoc } from "firebase/firestore";
 import { differenceInDays, parseISO, isValid } from "date-fns";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getVehicleColor } from "../showroom/page";
@@ -40,7 +40,7 @@ import { BMW_COLORS, suggestedMotor, findBmwColorByName } from "@/lib/vehicle-co
    return null;
  };
 
- type FilterType = 'all' | 'terraza' | 'entreplanta' | 'entrega' | 'exposicion' | 'demo' | 'destino-stockexpo' | 'destino-demo' | 'destino-renting' | 'destino-clientes' | 'entregados' | 'cedidos' | 'stocklocator' | 'todos' | 'destino-stockexpo-expuestos' | 'destino-stockexpo-disponibles';
+ type FilterType = 'all' | 'terraza' | 'entreplanta' | 'entrega' | 'exposicion' | 'demo' | 'destino-stockexpo' | 'destino-demo' | 'destino-renting' | 'destino-clientes' | 'entregados' | 'cedidos' | 'stocklocator' | 'todos' | 'destino-stockexpo-expuestos' | 'destino-stockexpo-disponibles' | 'devoluciones' | 'retirados';
 
 export default function StockManagement() {
   const db = useFirestore();
@@ -190,7 +190,7 @@ export default function StockManagement() {
   const [sortDirection, setSortDirection] = useState<'asc'|'desc'>('asc');
   const [cleaningDuplicates, setCleaningDuplicates] = useState(false);
   const requestedFilter = searchParams.get('filter') as FilterType | null;
-  const validFilters: FilterType[] = ['all','terraza','entreplanta','entrega','exposicion','demo','destino-stockexpo','destino-demo','destino-renting','destino-clientes','entregados','cedidos','stocklocator','todos','destino-stockexpo-expuestos','destino-stockexpo-disponibles'];
+  const validFilters: FilterType[] = ['all','terraza','entreplanta','entrega','exposicion','demo','destino-stockexpo','destino-demo','destino-renting','destino-clientes','entregados','cedidos','stocklocator','todos','destino-stockexpo-expuestos','destino-stockexpo-disponibles','devoluciones','retirados'];
   const [activeFilter, setActiveFilter] = useState<FilterType>(requestedFilter && validFilters.includes(requestedFilter) ? requestedFilter : 'all');
   useEffect(() => {
     const next = searchParams.get('filter') as FilterType | null;
@@ -281,11 +281,13 @@ export default function StockManagement() {
   const getLogisticCategory = (vehicle: any) => isLegacyStockExhibition(vehicle) ? "Stock exposición" : isDemoVehicle(vehicle) ? "Demo" : isCustomerVehicle(vehicle) ? "Cliente" : logisticCategoryLabel(vehicle.tipoLogistico);
   // Entregado prevalece sobre cualquier otra categoría logística, incluido Stock Locator.
   const isDeliveredVehicle = (vehicle: any) => normalizeStatus(vehicle.estado) === "entregado" || normalizeStatus(vehicle.ubicacion) === "entregado";
+  const isRetiredReturn = (vehicle: any) => vehicle.devolucionRenting === true && normalizeStatus(vehicle.estadoRetirada || vehicle.estado) === "retirado";
+  const isRentingReturn = (vehicle: any) => vehicle.devolucionRenting === true && !isRetiredReturn(vehicle);
   const isCededVehicle = (vehicle: any) => !isStockLocatorVehicle(vehicle) && !isDeliveredVehicle(vehicle) && !isStockExhibitionType(vehicle) && [vehicle.estado, vehicle.ubicacion, vehicle.categoria, vehicle.categoriaStock, vehicle.categoriaComercial, vehicle.cedidoTipo, vehicle.tipoLogistico, vehicle.destinoLogistico].some(value => normalizeStatus(value).includes("cedido"));
   const isDemoVehicle = (vehicle: any) => !isStockExhibitionType(vehicle) && !isStockLocatorVehicle(vehicle) && !isCededVehicle(vehicle) && !isDeliveredVehicle(vehicle) && (String(vehicle.tipoLogistico || "").toLowerCase().includes("demo") || String(vehicle.ubicacion || "").toLowerCase() === "demo en uso" || String(vehicle.estado || "").toLowerCase().includes("demo"));
   const rentingKeywords = ["arval","alphabet","ayvens","caixabank","caixa","camp caixa","camp al","bbva","santander","bankinter","leaseplan","ald automotive","bnp paribas","mobility","renting","flotas","fleet"];
   const isRentingVehicle = (vehicle: any) => {
-    if (isStockExhibitionType(vehicle) || isDemoVehicle(vehicle) || isCededVehicle(vehicle) || isStockLocatorVehicle(vehicle) || isDeliveredVehicle(vehicle)) return false;
+    if (vehicle.devolucionRenting === true || isStockExhibitionType(vehicle) || isDemoVehicle(vehicle) || isCededVehicle(vehicle) || isStockLocatorVehicle(vehicle) || isDeliveredVehicle(vehicle)) return false;
     const values = [vehicle.tipoLogistico,vehicle.entidadRenting,vehicle.clienteLogistica,vehicle.destinoLogistico,vehicle.propietario,vehicle.responsable].map(normalizeStatus);
     return values.some(value => rentingKeywords.some(keyword => value.includes(normalizeStatus(keyword))));
   };
@@ -314,7 +316,7 @@ export default function StockManagement() {
 
   // Inventario operativo actual: Stock Locator, entregados y cedidos quedan fuera.
   // Los registros Stock Locator se conservan para consulta en su filtro histórico exclusivo.
-  const vehicles = allVehicles.filter(vehicle => !isDeliveredVehicle(vehicle) && !isCededVehicle(vehicle) && !isStockLocatorVehicle(vehicle));
+  const vehicles = allVehicles.filter(vehicle => !isDeliveredVehicle(vehicle) && !isRetiredReturn(vehicle) && !isCededVehicle(vehicle) && !isStockLocatorVehicle(vehicle));
 
   // Completa de forma conservadora los datos que faltan en unidades ya importadas.
   // Nunca sobrescribe una motorización ni un código de color existente.
@@ -372,6 +374,8 @@ export default function StockManagement() {
     stockexpoDisponibles: vehicles.filter(v => isStockExhibitionType(v) && !isExhibitionVehicle(v)).length,
     demo: vehicles.filter(isDemoVehicle).length,
     renting: vehicles.filter(isRentingVehicle).length,
+    devoluciones: vehicles.filter(isRentingReturn).length,
+    retirados: allVehicles.filter(isRetiredReturn).length,
     clientes: vehicles.filter(isCustomerVehicle).length,
     entregados: allVehicles.filter(isDeliveredVehicle).length,
     cedidos: allVehicles.filter(isCededVehicle).length,
@@ -383,6 +387,7 @@ export default function StockManagement() {
       : activeFilter === 'cedidos' ? allVehicles.filter(isCededVehicle)
       : activeFilter === 'entregados' ? allVehicles.filter(isDeliveredVehicle)
       : activeFilter === 'stocklocator' ? allVehicles.filter(isStockLocatorVehicle)
+      : activeFilter === 'retirados' ? allVehicles.filter(isRetiredReturn)
       : vehicles;
     if (activeFilter === 'terraza') result = result.filter(v => normalizeStatus(v.ubicacion) === 'terraza');
     else if (activeFilter === 'entreplanta') result = result.filter(v => normalizeStatus(v.ubicacion) === 'entreplanta');
@@ -394,6 +399,8 @@ export default function StockManagement() {
     else if (activeFilter === 'destino-stockexpo-disponibles') result = vehicles.filter(v => isStockExhibitionType(v) && !isExhibitionVehicle(v));
     else if (activeFilter === 'destino-renting') result = allVehicles.filter(isRentingVehicle);
     else if (activeFilter === 'destino-clientes') result = allVehicles.filter(isCustomerVehicle);
+    else if (activeFilter === 'devoluciones') result = allVehicles.filter(isRentingReturn);
+    else if (activeFilter === 'retirados') result = allVehicles.filter(isRetiredReturn);
     const q = searchTerm.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     if (q) result = result.filter(v => [v.modelo,v.vin,v.vin7,v.matricula,v.entidadRenting,v.motor,v.destinoLogistico,v.clienteLogistica,v.colorExterior].some(x => String(x || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(q)));
     return result;
@@ -428,6 +435,8 @@ export default function StockManagement() {
     { key: 'destino-demo' as const, label: 'Demo', value: stats.demo, icon: Car },
     { key: 'destino-renting' as const, label: 'Renting', value: stats.renting, icon: Building2 },
     { key: 'destino-clientes' as const, label: 'Clientes', value: stats.clientes, icon: User },
+    { key: 'devoluciones' as const, label: 'Devoluciones renting', value: stats.devoluciones, icon: Car },
+    { key: 'retirados' as const, label: 'Retirados', value: stats.retirados, icon: CheckCircle2 },
     { key: 'entregados' as const, label: 'Entregados', value: stats.entregados, icon: ArrowUpRight },
     { key: 'cedidos' as const, label: 'Cedidos', value: stats.cedidos, icon: Building2 },
     { key: 'stocklocator' as const, label: 'Stock Locator', value: stats.stocklocator, icon: MapPin },
@@ -502,7 +511,7 @@ export default function StockManagement() {
                     <td className="px-4 py-4">{isStockExhibitionType(car) ? <Badge className="rounded-full border-0 bg-blue-50 px-2.5 py-1 text-[10px] font-medium text-[#00549a]">{getStockExhibitionDisplayLocation(car)}</Badge> : isCededVehicle(car) ? <Badge className="rounded-full border-0 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700">{isStockLocatorVehicle(car) ? "Cedido · Stock Locator" : "Cedido"}</Badge> : <Badge className="rounded-full border-0 bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600">{getLogisticCategory(car)} · {normalizeExhibitionLocation(car.ubicacion)}</Badge>}{(String(car.tipoLogistico||'').toLowerCase().includes('demo')||car.ubicacion==='Demo en uso'||String(car.estado||'').toLowerCase().includes('demo'))&&<div className="mt-1 space-y-0.5 text-[10px] text-slate-500"><div>Ubicación actual: {car.demoUbicacionActual||'Sin indicar'}</div><div>Lo conduce: {car.demoAsignadoA||'Sin asignar'}</div></div>}</td>
                     <td className="px-4 py-4 text-xs text-slate-600">{isDemoVehicle(car) ? (car.demoAsignadoA || '—') : !isLegacyStockExhibition(car) && getClientDisplay(car) ? <div className="font-semibold text-slate-800">{getClientDisplay(car)}</div> : isCustomerVehicle(car) && !isLegacyStockExhibition(car) ? <span className="text-slate-400">Cliente sin identificar</span> : '—'}</td>
                     <td className="px-4 py-4 text-right text-sm tabular-nums text-slate-600">{days===null?'—':days}</td>
-                    <td className="px-5 py-4"><div className="flex items-center justify-end gap-1"><button type="button" title="Eliminar vehículo" aria-label={"Eliminar " + (car.modelo || "vehículo")} disabled={deletingVehicleId===car.id} onClick={e=>{e.stopPropagation();deleteVehicleQuickly(car)}} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50">{deletingVehicleId===car.id?<Loader2 className="h-4 w-4 animate-spin"/>:<MoreHorizontal className="h-4 w-4"/>}</button><ArrowUpRight className="h-4 w-4 text-slate-400"/></div></td>
+                    <td className="px-5 py-4"><div className="flex items-center justify-end gap-1"><button type="button" title={isRentingReturn(car) ? "Marcar vehículo retirado" : "Eliminar vehículo"} aria-label={isRentingReturn(car) ? "Marcar retirada completada" : "Eliminar vehículo"} disabled={deletingVehicleId===car.id} onClick={async e=>{e.stopPropagation(); if(isRentingReturn(car)){if(!window.confirm(`¿Confirmas que el transportista ha retirado ${car.modelo || "este vehículo"}? Desaparecerá del stock activo y quedará archivado en Retirados.`))return;setDeletingVehicleId(car.id);try{await updateDoc(doc(db,"vehiculos",car.id),{estado:"Retirado",estadoRetirada:"Retirado",ubicacion:"Retirado",fechaRetirada:new Date().toISOString(),updatedAt:new Date().toISOString()});}catch(error){console.error(error);alert("No se ha podido registrar la retirada.");}finally{setDeletingVehicleId(null);}}else{deleteVehicleQuickly(car)}}} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-50">{deletingVehicleId===car.id?<Loader2 className="h-4 w-4 animate-spin"/>:isRentingReturn(car)?<CheckCircle2 className="h-4 w-4"/>:<MoreHorizontal className="h-4 w-4"/>}</button><ArrowUpRight className="h-4 w-4 text-slate-400"/></div></td>
                   </tr>
                 })}
               </tbody>
