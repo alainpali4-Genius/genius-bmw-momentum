@@ -19,29 +19,49 @@ const suffix7=(value:unknown)=>{const v=normalizeVin(value);return v.length>=7?v
 const validVin=(vin:string)=>vin.length===7 || (vin.length===17 && !/[IOQ]/.test(vin));
 
 function parseMoveecarRows(raw:string):Row[] {
- const text=raw.replace(/\\r/g,"").replace(/\\u00a0/g," ").replace(/<[^>]+>/g," ");
- if(!/Número\\s+de\\s+Vin\\s*:/i.test(text))return [];
- const readGlobal=(label:string)=> {
-  const match=text.match(new RegExp(label+"\\\\s*:\\\\s*([^\\\\n\\\\r]+)","i"));
-  return (match?.[1]||"").trim();
- };
- const numeroMensaje=readGlobal("Número de mensaje") || (text.match(/TP-\\d{8}-\\d+/i)?.[0]||"");
- const tipoMovimiento=readGlobal("Tipo de movimiento");
- const direccionEntrega=readGlobal("Dirección de entrega");
- const dateMatch=numeroMensaje.match(/TP-(\\d{4})(\\d{2})(\\d{2})/i);
+ const text=raw.replace(/\r/g,"").replace(/\u00a0/g," ").replace(/<[^>]+>/g," ");
+ if(!/Número\s+de\s+Vin\s*:/i.test(text))return [];
+ const readGlobal=(pattern:RegExp)=>(text.match(pattern)?.[1]||"").trim();
+ const numeroMensaje=readGlobal(/Número de mensaje\s*:\s*([^\n\r]+)/i) || (text.match(/TP-\d{8}-\d+/i)?.[0]||"");
+ const tipoMovimiento=readGlobal(/Tipo de movimiento\s*:\s*([^\n\r]+)/i);
+ const direccionEntrega=readGlobal(/Dirección de entrega\s*:\s*([^\n\r]+)/i);
+ const dateMatch=numeroMensaje.match(/TP-(\d{4})(\d{2})(\d{2})/i);
  const fecha=dateMatch?dateMatch[1]+"-"+dateMatch[2]+"-"+dateMatch[3]:"";
- const vinRegex=/Número\\s+de\\s+Vin\\s*:\\s*([A-Z0-9]{17})/gi;
+ const vinRegex=/Número\s+de\s+Vin\s*:\s*([A-Z0-9]{17})/gi;
  const matches=[...text.matchAll(vinRegex)];
  if(!matches.length)return [];
  return matches.map((match,index)=>{
   const vin=normalizeVin(match[1]);
-  const start=Math.max(text.lastIndexOf("Número de matrícula",match.index),text.lastIndexOf("Vehículos",match.index));
-  const nextPlate=text.indexOf("Número de matrícula",(match.index||0)+match[0].length);
+  const vinIndex=match.index||0;
+  const previousPlate=text.lastIndexOf("Número de matrícula",vinIndex);
+  const vehiclesHeading=text.lastIndexOf("Vehículos",vinIndex);
+  const start=Math.max(previousPlate,vehiclesHeading,0);
+  const nextPlate=text.indexOf("Número de matrícula",vinIndex+match[0].length);
   const nextVin=matches[index+1]?.index ?? text.length;
-  const end=nextPlate>=(match.index||0) && nextPlate<nextVin?nextPlate:nextVin;
-  const block=text.slice(Math.max(0,start),end);
-  const read=(label:string)=> {
-   const escaped=label.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\function parseRows(raw:string):Row[] {");
+  const end=nextPlate>vinIndex && nextPlate<nextVin?nextPlate:nextVin;
+  const block=text.slice(start,end);
+  const read=(pattern:RegExp)=>(block.match(pattern)?.[1]||"").trim();
+  return {
+   transporte:"",
+   fecha,
+   llegada:"",
+   vin,
+   matricula:read(/Número de matrícula\s*:\s*([^\n\r]*)/i),
+   comision:"",
+   vendedor:"",
+   cliente:"",
+   modelo:read(/Modelo\s*:\s*([^\n\r]+)/i),
+   color:"",
+   tipoMovimiento,
+   numeroMensaje,
+   direccionEntrega,
+   direccionRecogida:read(/Dirección de recogida\s*:\s*([^\n\r]+)/i),
+   origenNotificacion:"Moveecar",
+  };
+ }).filter(row=>row.vin && row.modelo);
+}
+
+function parseRows(raw:string):Row[] {");
    const value=block.match(new RegExp(escaped+"\\\\s*:\\\\s*([^\\\\n\\\\r]*)(?=\\\\n|$)","i"))?.[1]||"";
    return value.trim();
   };
