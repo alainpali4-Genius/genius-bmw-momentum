@@ -1,116 +1,41 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
-    }
-
-    function isLegacyAdmin() {
-      return signedIn()
-        && request.auth.token.email == "a.henares@momentummotor.es";
-    }
-
-    function userProfile() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    function isActiveMember(tenantId) {
-      return signedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && userProfile().active == true
-        && userProfile().tenantId == tenantId;
-    }
-
-    function canReadTenantDocument() {
-      return isLegacyAdmin()
-        || (resource.data.tenantId is string
-          && isActiveMember(resource.data.tenantId));
-    }
-
-    function canWriteTenantDocument(tenantId) {
-      return isLegacyAdmin()
-        || (isActiveMember(tenantId)
-          && userProfile().role in ["manager", "operator"]);
-    }
-
-    function canDeleteTenantDocument() {
-      return isLegacyAdmin()
-        || (resource.data.tenantId is string
-          && isActiveMember(resource.data.tenantId)
-          && userProfile().role == "manager");
-    }
-
-    function canCreateTenantDocument() {
-      return isLegacyAdmin()
-        || (request.resource.data.tenantId is string
-          && canWriteTenantDocument(request.resource.data.tenantId));
-    }
-
-    function canUpdateTenantDocument() {
-      return isLegacyAdmin()
-        || (resource.data.tenantId is string
-          && request.resource.data.tenantId == resource.data.tenantId
-          && canWriteTenantDocument(resource.data.tenantId));
-    }
-
-    // Operational data is isolated by tenant. Access requests and invitations
-    // are handled only by trusted server endpoints using Firebase Admin.
+    // MODO TEMPORAL DE ACCESO PÚBLICO.
+    // Cualquier visitante puede leer, crear, modificar y eliminar datos operativos.
+    // Las colecciones de usuarios, tenants, invitaciones y solicitudes siguen protegidas.
     match /{collectionName}/{documentId} {
-      allow read: if collectionName != "users"
+      allow read, create, update, delete: if collectionName != "users"
         && collectionName != "tenants"
         && collectionName != "invitations"
         && collectionName != "accessRequests"
-        && collectionName != "emailRateLimits"
-        && canReadTenantDocument();
-
-      allow create: if collectionName != "users"
-        && collectionName != "tenants"
-        && collectionName != "invitations"
-        && collectionName != "accessRequests"
-        && collectionName != "emailRateLimits"
-        && canCreateTenantDocument();
-
-      allow update: if collectionName != "users"
-        && collectionName != "tenants"
-        && collectionName != "invitations"
-        && collectionName != "accessRequests"
-        && collectionName != "emailRateLimits"
-        && canUpdateTenantDocument();
-
-      allow delete: if collectionName != "users"
-        && collectionName != "tenants"
-        && collectionName != "invitations"
-        && collectionName != "accessRequests"
-        && collectionName != "emailRateLimits"
-        && canDeleteTenantDocument();
+        && collectionName != "emailRateLimits";
     }
 
     match /users/{userId} {
-      allow get: if isLegacyAdmin()
-        || (signedIn() && request.auth.uid == userId)
-        || (signedIn() && resource.data.email == request.auth.token.email);
-      allow list: if isLegacyAdmin();
-      // New profiles are created by the trusted invitation-acceptance API.
-      allow create: if isLegacyAdmin();
-      allow update: if isLegacyAdmin()
-        || (signedIn()
-          && request.auth.uid == userId
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["displayName", "photoURL", "lastSeenAt"]));
-      allow delete: if isLegacyAdmin();
+      allow get: if request.auth != null
+        && (request.auth.token.email == "a.henares@momentummotor.es"
+          || request.auth.uid == userId
+          || resource.data.email == request.auth.token.email);
+      allow list: if request.auth != null
+        && request.auth.token.email == "a.henares@momentummotor.es";
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "a.henares@momentummotor.es";
     }
 
     match /tenants/{tenantId} {
-      allow read: if isLegacyAdmin() || isActiveMember(tenantId);
-      allow create, update, delete: if isLegacyAdmin();
+      allow read, create, update, delete: if request.auth != null
+        && request.auth.token.email == "a.henares@momentummotor.es";
     }
 
     match /invitations/{email} {
-      allow get, list, create, update, delete: if isLegacyAdmin();
+      allow get, list, create, update, delete: if request.auth != null
+        && request.auth.token.email == "a.henares@momentummotor.es";
     }
 
     match /accessRequests/{email} {
-      // Public users may submit one strictly validated request per email.
-      // Reading, editing and deleting requests remains server/admin-only.
+      allow get, list, update, delete: if request.auth != null
+        && request.auth.token.email == "a.henares@momentummotor.es";
       allow create: if request.resource.data.keys().hasOnly([
           "name", "email", "department", "reason", "status", "createdAt", "updatedAt"
         ])
@@ -132,7 +57,6 @@ service cloud.firestore {
         && request.resource.data.status == "pending"
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      allow get, list, update, delete: if false;
     }
 
     match /emailRateLimits/{emailHash} {
