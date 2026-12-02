@@ -11,7 +11,7 @@ import { ClipboardPaste, FileSpreadsheet, Upload, AlertTriangle, History, Shield
 import { useToast } from "@/hooks/use-toast";
 import { suggestedMotor, findBmwColorByName } from "@/lib/vehicle-constants";
 
-type Row = { transporte:string; fecha:string; llegada:string; vin:string; matricula:string; comision:string; vendedor:string; cliente:string; modelo:string; color:string; tipoMovimiento?:string; numeroMensaje?:string; direccionEntrega?:string; direccionRecogida?:string; origenNotificacion?:string };
+type Row = { transporte:string; fecha:string; llegada:string; vin:string; matricula:string; comision:string; vendedor:string; cliente:string; modelo:string; color:string; tipoMovimiento?:string; numeroMensaje?:string; direccionEntrega?:string; origenNotificacion?:string };
 type ExistingVehicle = { id:string; vin?:string; vin7?:string; [key:string]:any };
 type Resolution = { row:Row; match?:ExistingVehicle; issue?:string };
 const normalizeVin=(value:unknown)=>String(value||"").replace(/[^A-Z0-9]/gi,"").toUpperCase();
@@ -55,7 +55,6 @@ function parseMoveecarRows(raw:string):Row[] {
    tipoMovimiento,
    numeroMensaje,
    direccionEntrega,
-   direccionRecogida:read(/Dirección de recogida\s*:\s*([^\n\r]+)/i),
    origenNotificacion:"Moveecar",
   };
  }).filter(row=>row.vin && row.modelo);
@@ -176,7 +175,7 @@ export default function ImportLogisticsPage(){
      const logisticType=isMoveecar?"Recepción transporte":isStockExpo?"Stock exposición":isDemo?"Demo":rentingMatch?"Cliente renting":isExternalDelivery?"Entrega Cliente":clienteOriginal?"Cliente":"Sin clasificar";
      const inferredState=isStockExpo?"Stock":isDemo?"Demo":clienteOriginal?"Cliente":"Disponible";
      const fechaEntrada=String(match?.fechaEntrada || now.slice(0,10));
-     const fields:any={vin7:suffix7(r.vin),marca,modelo:r.modelo,...(motor?{motor}:{}),matricula:r.matricula||"",colorExterior:r.color||"",colorCorreo:r.color||"",colorCodigo:colorCode||null,colorBMW:colorCode||null,tipoLogistico:logisticType,categoriaComercial:logisticType,transporte:r.transporte||"",fechaRecepcionCorreo:r.fecha||"",fechaEntrada,llegada:r.llegada||"",comision:r.comision||"",vendedorLogistica:r.vendedor||"",responsable:r.vendedor||"",origenImportacion:isMoveecar?"Notificación Moveecar":"Correo logística BMW",tipoMovimiento:r.tipoMovimiento||"",numeroMensaje:r.numeroMensaje||"",direccionEntrega:r.direccionEntrega||"",direccionRecogida:r.direccionRecogida||"",updatedAt:now};
+     const fields:any={vin7:suffix7(r.vin),marca,modelo:r.modelo,...(motor?{motor}:{}),matricula:r.matricula||"",colorExterior:r.color||"",colorCorreo:r.color||"",colorCodigo:colorCode||null,colorBMW:colorCode||null,tipoLogistico:logisticType,categoriaComercial:logisticType,transporte:r.transporte||"",fechaRecepcionCorreo:r.fecha||"",fechaEntrada,llegada:r.llegada||"",comision:r.comision||"",vendedorLogistica:r.vendedor||"",responsable:r.vendedor||"",origenImportacion:isMoveecar?"Notificación Moveecar":"Correo logística BMW",tipoMovimiento:r.tipoMovimiento||"",numeroMensaje:r.numeroMensaje||"",direccionEntrega:r.direccionEntrega||"",updatedAt:now};
      if(isStockExpo || isDemo){
       fields.clienteLogistica=""; fields.destinoLogistico=""; fields.entidadRenting=""; fields.propietario="";
      }else if(clienteOriginal){
