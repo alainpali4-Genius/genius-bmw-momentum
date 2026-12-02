@@ -157,7 +157,11 @@ export default function DeliveryManagement() {
     asesor: "",
     actaEnviada: false,
     recogidaRenting: false,
-    recogidaRentingInfo: ""
+    recogidaRentingInfo: "",
+    modeloRecogida: "",
+    matriculaRecogida: "",
+    vinRecogida: "",
+    entidadRentingRecogida: ""
   });
 
   const entregas = (entregasRaw || []) as any[];
@@ -504,6 +508,41 @@ export default function DeliveryManagement() {
       const batch = writeBatch(db);
       const deliveryRef = doc(collection(db, "entregas"));
       batch.set(deliveryRef, payload);
+      let returnedVehicleId = "";
+      if (formData.recogidaRenting) {
+        const returnedModel = formData.modeloRecogida.trim() || formData.recogidaRentingInfo.trim();
+        if (!returnedModel) throw new Error("Indica al menos el modelo del vehículo que se va a devolver.");
+        const returnedVin = normalizeDeliveryVin(formData.vinRecogida);
+        if (returnedVin && returnedVin.length !== 17 && returnedVin.length !== 7) throw new Error("El VIN de la devolución debe tener 17 caracteres o VIN7 de 7 caracteres.");
+        const returnedRef = doc(collection(db, "vehiculos"));
+        returnedVehicleId = returnedRef.id;
+        const now = new Date().toISOString();
+        batch.set(returnedRef, {
+          marca: /\\bmini\\b/i.test(returnedModel) ? "MINI" : "BMW",
+          modelo: returnedModel,
+          vin: returnedVin.length === 17 ? returnedVin : "",
+          vin7: returnedVin.length === 7 ? returnedVin : returnedVin.length === 17 ? returnedVin.slice(-7) : "",
+          matricula: formData.matriculaRecogida.trim().toUpperCase(),
+          tipoLogistico: "Devolución renting",
+          categoria: "Devolución renting",
+          estado: "Pendiente retirada",
+          estadoRetirada: "Pendiente",
+          ubicacion: "Sin ubicación",
+          entidadRenting: formData.entidadRentingRecogida.trim(),
+          clienteLogistica: formData.entidadRentingRecogida.trim(),
+          propietario: formData.cliente.trim(),
+          fechaEntrada: now,
+          fechaRecepcionCorreo: now,
+          devolucionRenting: true,
+          entregaVinculadaId: deliveryRef.id,
+          clienteEntregaVinculada: formData.cliente.trim(),
+          observaciones: formData.recogidaRentingInfo.trim(),
+          createdAt: now,
+          updatedAt: now,
+          origenRegistro: "Devolución renting desde Entregas"
+        });
+        batch.update(deliveryRef, { devolucionRentingId: returnedVehicleId, devolucionRentingRegistrada: true });
+      }
       if (vehicle) {
         batch.update(doc(db, "vehiculos", vehicle.id), {
           estado: "Preparacion Entrega",
@@ -518,9 +557,9 @@ export default function DeliveryManagement() {
       setVehicleSelectOpen(false);
       setFormData({
         vehiculoId: "", cliente: "", fecha: "", hora: "10:00", matricula: "", fechaPreentrega: "", fechaMatriculacion: "", zonaEntrega: "",
-        asesor: "", actaEnviada: false, recogidaRenting: false, recogidaRentingInfo: ""
+        asesor: "", actaEnviada: false, recogidaRenting: false, recogidaRentingInfo: "", modeloRecogida: "", matriculaRecogida: "", vinRecogida: "", entidadRentingRecogida: ""
       });
-      toast({ title: "Entrega programada", description: vehicle ? "Vehículo trasladado automáticamente a Zona de entrega." : "Se ha registrado correctamente." });
+      toast({ title: "Entrega programada", description: formData.recogidaRenting ? "Entrega creada y devolución renting añadida al Stock para controlar su ubicación y retirada." : vehicle ? "Vehículo trasladado automáticamente a Zona de entrega." : "Se ha registrado correctamente." });
     } catch (e: any) {
       console.error("Error registrando entrega:", e);
       toast({ variant: "destructive", title: "Error", description: e?.message || "No se pudo guardar la entrega." });
@@ -765,7 +804,17 @@ export default function DeliveryManagement() {
                   <label htmlFor="renting" className="text-[10px] font-black uppercase text-secondary cursor-pointer">Coche Recogida Renting</label>
                 </div>
                 {formData.recogidaRenting && (
-                  <Input value={formData.recogidaRentingInfo} onChange={e => setFormData({...formData, recogidaRentingInfo: e.target.value})} className="h-12 bg-slate-50 border-none rounded-xl font-bold uppercase text-xs" placeholder="INFO DEL COCHE A RECOGER..." />
+                  <div className="space-y-3 rounded-xl border border-orange-100 bg-orange-50/60 p-4">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-orange-700">Datos del vehículo que vuelve al concesionario</p>
+                    <Input value={formData.modeloRecogida} onChange={e => setFormData({...formData, modeloRecogida: e.target.value})} className="h-11 bg-white border-orange-100 rounded-xl text-xs" placeholder="Modelo del vehículo (obligatorio)" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input value={formData.matriculaRecogida} onChange={e => setFormData({...formData, matriculaRecogida: e.target.value.toUpperCase()})} className="h-11 bg-white border-orange-100 rounded-xl text-xs" placeholder="Matrícula" />
+                      <Input value={formData.vinRecogida} onChange={e => setFormData({...formData, vinRecogida: e.target.value.toUpperCase()})} className="h-11 bg-white border-orange-100 rounded-xl text-xs" placeholder="VIN / VIN7" />
+                    </div>
+                    <Input value={formData.entidadRentingRecogida} onChange={e => setFormData({...formData, entidadRentingRecogida: e.target.value})} className="h-11 bg-white border-orange-100 rounded-xl text-xs" placeholder="Empresa de renting (Alphabet, Arval...)" />
+                    <Input value={formData.recogidaRentingInfo} onChange={e => setFormData({...formData, recogidaRentingInfo: e.target.value})} className="h-11 bg-white border-orange-100 rounded-xl text-xs" placeholder="Observaciones de la devolución" />
+                    <p className="text-[10px] text-orange-700">Se creará una ficha independiente en Stock, inicialmente con ubicación «Sin ubicación». Desde allí podrás editarla y, cuando se la lleve el camión, marcarla como retirada.</p>
+                  </div>
                 )}
                 <Button onClick={handleAddDelivery} disabled={savingNewDelivery} className="w-full h-14 bg-secondary text-white rounded-xl font-black uppercase text-[11px] shadow-xl mt-4">
                   {savingNewDelivery ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/>GUARDANDO…</> : "CONFIRMAR PROGRAMACIÓN"}
