@@ -187,6 +187,9 @@ export default function ImportLogisticsPage(){
      const stockLocation=["Exposicion","Entreplanta","Terraza"].includes(currentLocation) || /^P\d+$/i.test(currentLocation) ? currentLocation : "Pendiente de ubicación";
      if(match){
       const patch:any={...fields};
+      // Una notificación de transporte no debe cambiar la clasificación comercial
+      // ni el destino manual de un vehículo que ya existe en el inventario.
+      if(isMoveecar){delete patch.tipoLogistico;delete patch.categoriaComercial;}
       if(!match.vin || normalizeVin(match.vin).length===7)patch.vin=r.vin;
       if(isStockExpo){
        patch.estado="Stock";
