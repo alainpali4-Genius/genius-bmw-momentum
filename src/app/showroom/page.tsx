@@ -521,10 +521,10 @@ function ShowroomContent() {
             <section className="space-y-3">
               <h3 className="text-xs font-black uppercase text-secondary border-b pb-2">1. Identificación</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-1"><Label>Marca</Label><Select value={formData.marca} onValueChange={v=>setFormData({...formData,marca:v})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{["BMW","MINI"].map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div>
+                <div className="space-y-1"><Label>Marca</Label><Input value={formData.marca} onChange={e=>setFormData({...formData,marca:e.target.value})} placeholder="BMW, MINI, Audi, Mercedes-Benz..." /></div>
                 <div className="space-y-1"><Label>Modelo / versión *</Label><Input placeholder="Ej. BMW X1 sDrive18d" value={formData.modelo} onChange={e=>{const modelo=e.target.value;const motor=suggestedMotor(modelo);const color=suggestedColor(modelo);setFormData({...formData,modelo,...(motor?{motor}:{}),...(color?{colorBMW:color.code}:{})});}}/></div>
                 <div className="space-y-1"><Label>VIN completo (opcional)</Label><Input placeholder="17 caracteres" maxLength={17} value={formData.vin} onChange={e=>{const vin=e.target.value.toUpperCase().replace(/\\s/g,"");setFormData({...formData,vin,vin7:vin.length===17?vin.slice(-7):formData.vin7});}}/></div>
-                <div className="space-y-1"><Label>VIN7 (obligatorio)</Label><Input placeholder="Últimos 7 caracteres" maxLength={7} value={formData.vin7} onChange={e=>setFormData({...formData,vin7:e.target.value.toUpperCase().replace(/\\s/g,"").slice(0,7)})}/></div>
+                <div className="space-y-1"><Label>VIN7 (si lo tienes)</Label><Input placeholder="Últimos 7 caracteres" maxLength={7} value={formData.vin7} onChange={e=>setFormData({...formData,vin7:e.target.value.toUpperCase().replace(/\\s/g,"").slice(0,7)})}/></div>
                 <div className="space-y-1"><Label>Matrícula</Label><Input value={formData.matricula} onChange={e=>setFormData({...formData,matricula:e.target.value.toUpperCase()})}/></div>
                 <div className="space-y-1"><Label>Motorización sugerida</Label><Input placeholder="Se completa según el modelo; puedes corregirla" value={formData.motor} onChange={e=>setFormData({...formData,motor:e.target.value})}/></div>
               </div>
@@ -542,7 +542,7 @@ function ShowroomContent() {
             <section className="space-y-3">
               <h3 className="text-xs font-black uppercase text-secondary border-b pb-2">3. Gestión comercial y logística</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-1"><Label>Tipo logístico</Label><Select value={formData.tipoLogistico} onValueChange={v=>{const isStockExpo=["stock expo","stock exposicion"].includes(normalizeVehicleCategory(v));const onPlaza=/^P(?:[1-9]|1[0-5])$/i.test(String(formData.ubicacion||""));setFormData({...formData,tipoLogistico:isStockExpo?"Stock exposición":v,estado:isStockExpo?(onPlaza?"Exposicion":"Stock"):formData.estado,entidadRenting:isStockExpo?"":formData.entidadRenting})}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{TIPOS_LOGISTICOS.map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div>
+                <div className="space-y-1"><Label>Tipo logístico</Label><Select value={formData.tipoLogistico} onValueChange={v=>{const isStockExpo=["stock expo","stock exposicion"].includes(normalizeVehicleCategory(v));const onPlaza=/^P(?:[1-9]|1[0-5])$/i.test(String(formData.ubicacion||""));setFormData({...formData,tipoLogistico:isStockExpo?"Stock exposición":v,estado:isStockExpo?(onPlaza?"Exposicion":"Stock"):formData.estado,entidadRenting:isStockExpo?"":formData.entidadRenting})}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{[...TIPOS_LOGISTICOS,"Devolución renting"].filter((v,i,a)=>a.indexOf(v)===i).map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div>
                 <div className="space-y-1"><Label>Estado</Label><Select value={formData.estado} onValueChange={v=>setFormData({...formData,estado:v})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{ESTADOS.map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div>
                 <div className="space-y-1"><Label>Ubicación inicial</Label><Select value={formData.ubicacion} onValueChange={v=>{const isStockExpo=["stock expo","stock exposicion"].includes(normalizeVehicleCategory(formData.tipoLogistico));const onPlaza=/^P(?:[1-9]|1[0-5])$/i.test(String(v||""));setFormData({...formData,ubicacion:v,estado:isStockExpo?(onPlaza?"Exposicion":"Stock"):formData.estado,tipoLogistico:isStockExpo?"Stock exposición":formData.tipoLogistico})}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{["Stock",...PLAZAS_LIST,...OTHER_LOCATIONS.filter(v=>v!=="Stock")].map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div>
                 <div className="space-y-1"><Label>Precio (€)</Label><Input type="number" min="0" value={formData.precio} onChange={e=>setFormData({...formData,precio:e.target.value})}/></div>
@@ -565,7 +565,8 @@ function ShowroomContent() {
   async function handleQuickAdd() {
     const vin = formData.vin.trim().toUpperCase();
     const vin7 = formData.vin7.trim().toUpperCase();
-    if (!formData.modelo.trim() || vin7.length !== 7) return toast({ variant: "destructive", title: "Faltan datos", description: "Indica el modelo y los últimos 7 caracteres del bastidor (VIN7)." });
+    if (!formData.modelo.trim() || !formData.marca.trim() || (vin7.length !== 7 && !formData.matricula.trim())) return toast({ variant: "destructive", title: "Faltan datos", description: "Indica marca, modelo y al menos VIN7 o matrícula." });
+    if (vin7 && vin7.length !== 7) return toast({ variant: "destructive", title: "VIN7 no válido", description: "El VIN7 debe tener exactamente 7 caracteres." });
     if (vin && (vin.length !== 17 || /[IOQ]/.test(vin))) return toast({ variant: "destructive", title: "Bastidor no válido", description: "El VIN completo debe tener 17 caracteres y no contener I, O ni Q." });
     try {
       // Consulta Firestore en el momento del alta para no depender de una lista React desactualizada.
@@ -582,8 +583,8 @@ function ShowroomContent() {
         const savedVin = normalizeVin(vehicle.vin);
         const savedVin7 = normalizeVin(vehicle.vin7) || (savedVin.length === 7 ? savedVin : savedVin.slice(-7));
         return (vin && savedVin.length === 17 && savedVin === vin)
-          || ((!vin || savedVin.length !== 17) && savedVin7 === vin7)
-          || (savedVin7 === vin7 && (!savedVin || savedVin.length < 17));
+          || (Boolean(vin7) && ((!vin || savedVin.length !== 17) && savedVin7 === vin7))
+          || (Boolean(vin7) && savedVin7 === vin7 && (!savedVin || savedVin.length < 17));
       });
       if (duplicate) return toast({ variant: "destructive", title: "Vehículo ya registrado", description: duplicate.modelo || "El bastidor ya existe en stock. No se ha creado un duplicado." });
     } catch (error) {
@@ -593,10 +594,11 @@ function ShowroomContent() {
     const normalizedType = normalizeVehicleCategory(formData.tipoLogistico);
     const isStockExpo = ["stock expo","stock exposicion"].includes(normalizedType);
     const isShowroomPlaza = /^P(?:[1-9]|1[0-5])$/i.test(String(formData.ubicacion || ""));
-    const payload = { ...formData, tipoLogistico: isStockExpo ? "Stock exposición" : formData.tipoLogistico, estado: isStockExpo ? (isShowroomPlaza ? "Exposicion" : "Stock") : formData.estado, modelo: formData.modelo.trim(), vin, vin7, kilometraje: null, precio: formData.precio === "" ? null : Number(formData.precio), colorCodigo: formData.colorBMW, colorExterior: BMW_COLORS.find(c => c.code === formData.colorBMW)?.name || "Alpine White", fechaEntrada: now.split('T')[0], createdAt: now, updatedAt: now };
+    const isRentalReturn = normalizeVehicleCategory(formData.tipoLogistico).includes("devolucion renting");
+    const payload = { ...formData, tipoLogistico: isRentalReturn ? "Devolución renting" : isStockExpo ? "Stock exposición" : formData.tipoLogistico, categoria: isRentalReturn ? "Devolución renting" : formData.tipoLogistico, estado: isRentalReturn ? "Pendiente retirada" : isStockExpo ? (isShowroomPlaza ? "Exposicion" : "Stock") : formData.estado, estadoRetirada: isRentalReturn ? "Pendiente" : "", devolucionRenting: isRentalReturn, ubicacion: isRentalReturn && formData.ubicacion === "Stock" ? "Sin ubicación" : formData.ubicacion, marca: formData.marca.trim(), modelo: formData.modelo.trim(), vin, vin7, kilometraje: null, precio: formData.precio === "" ? null : Number(formData.precio), colorCodigo: formData.colorBMW, colorExterior: BMW_COLORS.find(c => c.code === formData.colorBMW)?.name || "", fechaEntrada: now.split('T')[0], createdAt: now, updatedAt: now };
     try {
       await addDoc(collection(db, "vehiculos"), payload);
-      toast({ title: "Vehículo Registrado" });
+      toast({ title: isRentalReturn ? "Devolución añadida al stock" : "Vehículo Registrado" });
       setIsAddingNew(false);
       setFormData({ marca: "BMW", modelo: "", vin: "", vin7: "", matricula: "", kilometraje: "", motor: "", colorBMW: "300", tapiceria: "", llantas: "", equipamiento: "", bodyType: "SUV", ubicacion: "Stock", estado: "Stock", tipoLogistico: "Stock exposición", entidadRenting: "", precio: "", responsable: "", observaciones: "" });
     } catch (e) {
