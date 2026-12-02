@@ -11,12 +11,59 @@ import { ClipboardPaste, FileSpreadsheet, Upload, AlertTriangle, History, Shield
 import { useToast } from "@/hooks/use-toast";
 import { suggestedMotor, findBmwColorByName } from "@/lib/vehicle-constants";
 
-type Row = { transporte:string; fecha:string; llegada:string; vin:string; matricula:string; comision:string; vendedor:string; cliente:string; modelo:string; color:string };
+type Row = { transporte:string; fecha:string; llegada:string; vin:string; matricula:string; comision:string; vendedor:string; cliente:string; modelo:string; color:string; tipoMovimiento?:string; numeroMensaje?:string; direccionEntrega?:string; direccionRecogida?:string; origenNotificacion?:string };
 type ExistingVehicle = { id:string; vin?:string; vin7?:string; [key:string]:any };
 type Resolution = { row:Row; match?:ExistingVehicle; issue?:string };
 const normalizeVin=(value:unknown)=>String(value||"").replace(/[^A-Z0-9]/gi,"").toUpperCase();
 const suffix7=(value:unknown)=>{const v=normalizeVin(value);return v.length>=7?v.slice(-7):v;};
 const validVin=(vin:string)=>vin.length===7 || (vin.length===17 && !/[IOQ]/.test(vin));
+
+function parseMoveecarRows(raw:string):Row[] {
+ const text=raw.replace(/\\r/g,"").replace(/\\u00a0/g," ").replace(/<[^>]+>/g," ");
+ if(!/Número\\s+de\\s+Vin\\s*:/i.test(text))return [];
+ const readGlobal=(label:string)=> {
+  const match=text.match(new RegExp(label+"\\\\s*:\\\\s*([^\\\\n\\\\r]+)","i"));
+  return (match?.[1]||"").trim();
+ };
+ const numeroMensaje=readGlobal("Número de mensaje") || (text.match(/TP-\\d{8}-\\d+/i)?.[0]||"");
+ const tipoMovimiento=readGlobal("Tipo de movimiento");
+ const direccionEntrega=readGlobal("Dirección de entrega");
+ const dateMatch=numeroMensaje.match(/TP-(\\d{4})(\\d{2})(\\d{2})/i);
+ const fecha=dateMatch?dateMatch[1]+"-"+dateMatch[2]+"-"+dateMatch[3]:"";
+ const vinRegex=/Número\\s+de\\s+Vin\\s*:\\s*([A-Z0-9]{17})/gi;
+ const matches=[...text.matchAll(vinRegex)];
+ if(!matches.length)return [];
+ return matches.map((match,index)=>{
+  const vin=normalizeVin(match[1]);
+  const start=Math.max(text.lastIndexOf("Número de matrícula",match.index),text.lastIndexOf("Vehículos",match.index));
+  const nextPlate=text.indexOf("Número de matrícula",(match.index||0)+match[0].length);
+  const nextVin=matches[index+1]?.index ?? text.length;
+  const end=nextPlate>=(match.index||0) && nextPlate<nextVin?nextPlate:nextVin;
+  const block=text.slice(Math.max(0,start),end);
+  const read=(label:string)=> {
+   const escaped=label.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\function parseRows(raw:string):Row[] {");
+   const value=block.match(new RegExp(escaped+"\\\\s*:\\\\s*([^\\\\n\\\\r]*)(?=\\\\n|$)","i"))?.[1]||"";
+   return value.trim();
+  };
+  return {
+   transporte:"",
+   fecha,
+   llegada:"",
+   vin,
+   matricula:read("Número de matrícula"),
+   comision:"",
+   vendedor:"",
+   cliente:"",
+   modelo:read("Modelo"),
+   color:"",
+   tipoMovimiento,
+   numeroMensaje,
+   direccionEntrega,
+   direccionRecogida:read("Dirección de recogida"),
+   origenNotificacion:"Moveecar",
+  };
+ }).filter(row=>row.vin && row.modelo);
+}
 
 function parseRows(raw:string):Row[] {
  const lines=raw.split(/\r?\n/).filter(x=>x.trim());
@@ -127,10 +174,11 @@ export default function ImportLogisticsPage(){
      const isDemo=/^DEMO$/.test(normalizedCliente);
      const isExternalDelivery=/^ENTREGA\s+EXTERNA/.test(normalizedCliente);
      const rentingMatch=/\b(ALPHABET|BBVA|SANTANDER|CAIXA|ARVAL|AYVENS|LEASEPLAN|ATHLON|BANKINTER|NORTHGATE|WIBLE|FLEXICAR)\b/i.exec(clienteOriginal);
-     const logisticType=isStockExpo?"Stock exposición":isDemo?"Demo":rentingMatch?"Cliente renting":isExternalDelivery?"Entrega Cliente":clienteOriginal?"Cliente":"Sin clasificar";
+     const isMoveecar=Boolean(r.origenNotificacion);
+     const logisticType=isMoveecar?"Recepción transporte":isStockExpo?"Stock exposición":isDemo?"Demo":rentingMatch?"Cliente renting":isExternalDelivery?"Entrega Cliente":clienteOriginal?"Cliente":"Sin clasificar";
      const inferredState=isStockExpo?"Stock":isDemo?"Demo":clienteOriginal?"Cliente":"Disponible";
      const fechaEntrada=String(match?.fechaEntrada || now.slice(0,10));
-     const fields:any={vin7:suffix7(r.vin),marca,modelo:r.modelo,...(motor?{motor}:{}),matricula:r.matricula||"",colorExterior:r.color||"",colorCorreo:r.color||"",colorCodigo:colorCode||null,colorBMW:colorCode||null,tipoLogistico:logisticType,categoriaComercial:logisticType,transporte:r.transporte||"",fechaRecepcionCorreo:r.fecha||"",fechaEntrada,llegada:r.llegada||"",comision:r.comision||"",vendedorLogistica:r.vendedor||"",responsable:r.vendedor||"",origenImportacion:"Correo logística BMW",updatedAt:now};
+     const fields:any={vin7:suffix7(r.vin),marca,modelo:r.modelo,...(motor?{motor}:{}),matricula:r.matricula||"",colorExterior:r.color||"",colorCorreo:r.color||"",colorCodigo:colorCode||null,colorBMW:colorCode||null,tipoLogistico:logisticType,categoriaComercial:logisticType,transporte:r.transporte||"",fechaRecepcionCorreo:r.fecha||"",fechaEntrada,llegada:r.llegada||"",comision:r.comision||"",vendedorLogistica:r.vendedor||"",responsable:r.vendedor||"",origenImportacion:isMoveecar?"Notificación Moveecar":"Correo logística BMW",tipoMovimiento:r.tipoMovimiento||"",numeroMensaje:r.numeroMensaje||"",direccionEntrega:r.direccionEntrega||"",direccionRecogida:r.direccionRecogida||"",updatedAt:now};
      if(isStockExpo || isDemo){
       fields.clienteLogistica=""; fields.destinoLogistico=""; fields.entidadRenting=""; fields.propietario="";
      }else if(clienteOriginal){
@@ -182,7 +230,7 @@ export default function ImportLogisticsPage(){
      imported.push(r.vin);
     }
     const historyRef=doc(collection(db,"importacionesLogistica"));
-   batch.set(historyRef,{fecha:now,origen:"Correo logística BMW",total:rows.length,creados:created,actualizados:updated,duplicadosEnCorreo:duplicateRows,bastidores:imported,estado:"Completada",conflictos:0});
+   batch.set(historyRef,{fecha:now,origen:rows.some(r=>r.origenNotificacion==="Moveecar")?"Notificación Moveecar":"Correo logística BMW",total:rows.length,creados:created,actualizados:updated,duplicadosEnCorreo:duplicateRows,bastidores:imported,estado:"Completada",conflictos:0});
    await batch.commit();
    toast({title:"Importación completada",description:`${created} vehículos nuevos y ${updated} actualizados. ${duplicateRows} filas repetidas omitidas.`});
    setRaw("");setResolutions(null);
@@ -203,7 +251,7 @@ export default function ImportLogisticsPage(){
    <p className="text-sm text-slate-500">Se prioriza el VIN completo. Si no existe, se contrasta el VIN7. Si un VIN7 apunta a varios vehículos, la importación se bloquea para evitar modificar el coche equivocado.</p>
    <Button disabled={!validHeader||busy} onClick={inspectRows} variant="outline" className="h-10"> {busy?"Comprobando…":"Comprobar coincidencias"} </Button>
    {resolutions&&<><div className="flex flex-wrap gap-2 text-xs"><Badge className="bg-emerald-50 text-emerald-700 hover:bg-emerald-50">{counts.new} nuevos</Badge><Badge className="bg-blue-50 text-blue-700 hover:bg-blue-50">{counts.updated} ya existentes</Badge><Badge variant="outline" className={counts.conflicts?"border-red-300 text-red-700":"border-slate-200"}>{counts.conflicts} conflictos</Badge></div>
-    <div className="max-h-[320px] overflow-auto rounded-lg border border-slate-100"><table className="w-full min-w-[720px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-400"><tr>{["Bastidor","Modelo","Cliente / destino","Resultado"].map(h=><th key={h} className="px-3 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{resolutions.map((item,i)=><tr key={i}><td className="px-3 py-3 font-mono">{item.row.vin}</td><td className="px-3 py-3">{item.row.modelo}</td><td className="px-3 py-3">{item.row.cliente||"—"}</td><td className="px-3 py-3">{item.issue?<span className="font-medium text-red-700">{item.issue}</span>:item.match?<span className="font-medium text-blue-700">Actualizar registro existente · {item.match.modelo||item.match.id}</span>:<span className="font-medium text-emerald-700">Crear nuevo vehículo</span>}</td></tr>)}</tbody></table></div>
+    <div className="max-h-[320px] overflow-auto rounded-lg border border-slate-100"><table className="w-full min-w-[720px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-400"><tr>{["Bastidor","Modelo","Destino / movimiento","Resultado"].map(h=><th key={h} className="px-3 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{resolutions.map((item,i)=><tr key={i}><td className="px-3 py-3 font-mono">{item.row.vin}</td><td className="px-3 py-3">{item.row.modelo}</td><td className="px-3 py-3">{item.row.cliente||item.row.direccionEntrega||item.row.tipoMovimiento||"—"}</td><td className="px-3 py-3">{item.issue?<span className="font-medium text-red-700">{item.issue}</span>:item.match?<span className="font-medium text-blue-700">Actualizar registro existente · {item.match.modelo||item.match.id}</span>:<span className="font-medium text-emerald-700">Crear nuevo vehículo</span>}</td></tr>)}</tbody></table></div>
    </>}
    <div className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0"/>Los registros existentes conservan su estado y ubicación manuales. La fecha de entrada se mantiene si ya estaba registrada; los vehículos nuevos reciben la fecha del día de alta. No importes grandes históricos hasta revisar los primeros resultados.</div>
    <Button disabled={!resolutions||busy||counts.conflicts>0} onClick={importRows} className="h-11 rounded-lg bg-[#0066b3] px-5 text-white hover:bg-[#00549a]"><Upload className="mr-2 h-4 w-4"/>{busy?"Importando…":"Confirmar importación"}</Button>
