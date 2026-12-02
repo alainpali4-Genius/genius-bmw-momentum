@@ -278,7 +278,7 @@ export default function StockManagement() {
   };
   const isExhibitionVehicle = (vehicle: any) => isStockExhibitionType(vehicle) && /^Exposición P\d+$/i.test(normalizeExhibitionLocation(vehicle?.ubicacion));
   const isLegacyStockExhibition = (vehicle: any) => [vehicle?.clienteLogistica, vehicle?.destinoLogistico, vehicle?.entidadRenting, vehicle?.propietario].some(value => ["stock expo","stock exposicion"].includes(normalizeStatus(value)));
-  const getLogisticCategory = (vehicle: any) => isLegacyStockExhibition(vehicle) ? "Stock exposición" : isDemoVehicle(vehicle) ? "Demo" : isCustomerVehicle(vehicle) ? "Cliente" : logisticCategoryLabel(vehicle.tipoLogistico);
+  const getLogisticCategory = (vehicle: any) => isRentingReturn(vehicle) ? "Devolución renting" : isLegacyStockExhibition(vehicle) ? "Stock exposición" : isDemoVehicle(vehicle) ? "Demo" : isCustomerVehicle(vehicle) ? "Cliente" : logisticCategoryLabel(vehicle.tipoLogistico);
   // Entregado prevalece sobre cualquier otra categoría logística, incluido Stock Locator.
   const isDeliveredVehicle = (vehicle: any) => normalizeStatus(vehicle.estado) === "entregado" || normalizeStatus(vehicle.ubicacion) === "entregado";
   const isRetiredReturn = (vehicle: any) => vehicle.devolucionRenting === true && normalizeStatus(vehicle.estadoRetirada || vehicle.estado) === "retirado";
@@ -292,7 +292,7 @@ export default function StockManagement() {
     return values.some(value => rentingKeywords.some(keyword => value.includes(normalizeStatus(keyword))));
   };
   const isCustomerVehicle = (vehicle: any) => {
-    if (isStockExhibitionType(vehicle) || isDemoVehicle(vehicle) || isCededVehicle(vehicle) || isStockLocatorVehicle(vehicle) || isRentingVehicle(vehicle) || isDeliveredVehicle(vehicle)) return false;
+    if (vehicle.devolucionRenting === true || isStockExhibitionType(vehicle) || isDemoVehicle(vehicle) || isCededVehicle(vehicle) || isStockLocatorVehicle(vehicle) || isRentingVehicle(vehicle) || isDeliveredVehicle(vehicle)) return false;
     const values = [vehicle.clienteLogistica,vehicle.destinoLogistico,vehicle.propietario].map(value => String(value || "").trim());
     const humanName = (value: string) => {
       const normalized = normalizeStatus(value);
@@ -503,7 +503,7 @@ export default function StockManagement() {
                   const color=getVehicleColor(car);
                   const parsed=car.fechaEntrada?parseISO(car.fechaEntrada):null;
                   const days=parsed?Math.max(0,differenceInDays(new Date(),parsed)):null;
-                  return <tr key={car.id} onClick={()=>router.push(`/showroom?s=${encodeURIComponent(car.vin7||car.vin||"")}&returnTo=%2Fstock`)} className="cursor-pointer transition-colors hover:bg-slate-50/80">
+                  return <tr key={car.id} onClick={()=>router.push(`/showroom?s=${encodeURIComponent(car.vin7||car.vin||car.id||"")}&returnTo=%2Fstock`)} className="cursor-pointer transition-colors hover:bg-slate-50/80">
                     <td className="px-5 py-4"><div className="text-sm font-semibold text-slate-800">{car.modelo||'Modelo sin definir'}</div><div className="mt-1 font-mono text-[10px] text-slate-400">{car.vin7||car.vin||'Sin bastidor'}{car.matricula? ` · ${car.matricula}`:''}</div></td>
                     <td className="px-4 py-4 text-sm text-slate-600">{(car.motor && car.motor.trim() !== "—" ? car.motor : suggestedMotor(car.modelo||""))||'—'}</td>
                     <td className="px-4 py-4"><div className="flex items-center gap-2 text-sm text-slate-600"><span className="h-3 w-3 shrink-0 rounded-full border border-slate-300 shadow-sm" style={{backgroundColor:color?.hex||'#e5e7eb'}}/><span>{color ? <><span className="font-medium">{color.name}</span>{!color.code.startsWith("GEN-") && <span className="ml-1.5 text-[10px] text-slate-400">({color.code})</span>}</> : car.colorExterior||'—'}</span></div></td>
